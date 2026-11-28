@@ -87,10 +87,6 @@ bubble = true
 # Animate the reminder bubble. False keeps a static reminder.
 animation = true
 
-[panel]
-# Remember which monitor the pet is on and put it back after the app restarts.
-remember_screen = true
-
 [appearance]
 # Pet opacity while the app is in game mode, in percent (0-100). On exit the
 # normal opacity from the app's own setting is restored.
@@ -139,7 +135,6 @@ BUILTIN = {
     "inject": {"enabled": True, "min_balance": 1000},
     "clicks": {"pause": False, "auto_emote": False, "auto_emote_rate": 20},
     "alerts": {"balance": True, "bubble": True, "animation": True},
-    "panel": {"remember_screen": True},
     "appearance": {"game_mode_opacity": 30, "game_mode_plus": True,
                    "game_mode_apps": []},
     "rooms": {"history": 20, "hello_boss": False},
@@ -238,10 +233,6 @@ class Config:
         return bool(self.get("alerts", "animation", True))
 
     @property
-    def panel_remember_screen(self):
-        return bool(self.get("panel", "remember_screen", True))
-
-    @property
     def game_mode_opacity(self):
         try:
             value = int(round(float(self.get("appearance", "game_mode_opacity", 30))))
@@ -278,7 +269,6 @@ class Config:
         return {"auto_open": self.auto_open, "balance_reminder": self.balance_reminder,
                 "bubble": self.alert_bubble,
                 "animation": self.alert_animation,
-                "remember_screen": self.panel_remember_screen,
                 "hello_boss": self.hello_boss,
                 "pause_clicks": self.pause_clicks, "auto_emote": self.auto_emote,
                 "auto_emote_rate": self.auto_emote_rate,
@@ -471,7 +461,6 @@ PREFERENCE_KEYS = {"auto_open": ("inject", "enabled"),
                    "balance_reminder": ("alerts", "balance"),
                    "bubble": ("alerts", "bubble"),
                    "animation": ("alerts", "animation"),
-                   "remember_screen": ("panel", "remember_screen"),
                    "hello_boss": ("rooms", "hello_boss"),
                    "pause_clicks": ("clicks", "pause"),
                    "auto_emote": ("clicks", "auto_emote"),

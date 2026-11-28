@@ -39,7 +39,7 @@ class RunnerTests(unittest.TestCase):
         self.events = []
         self.services = SimpleNamespace(**{
             name: Mock() for name in ("session", "pet", "settings", "reports", "rooms",
-                                     "plaza", "history", "toasts", "screens", "chests",
+                                     "plaza", "history", "toasts", "chests",
                                      "observations", "game_mode", "close")})
         self.services.session.ws = object()
         self.services.session.target = {"url": "pet"}
@@ -56,7 +56,7 @@ class RunnerTests(unittest.TestCase):
             ("pet.accessory_base", {"file": "hat"}), ("game_mode.tick", None),
             ("observations.drain_clicks", None), ("observations.note_block", None),
             ("observations.alert_balance", None), ("rooms.sync", None),
-            ("plaza.sync", None), ("screens.tick", None), ("toasts.poll", [(10, "hi")]),
+            ("plaza.sync", None), ("toasts.poll", [(10, "hi")]),
             ("observations.log_toast", None), ("observations.drain_page_errors", None),
             ("observations.heartbeat", None),
         )

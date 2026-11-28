@@ -63,7 +63,6 @@ class Runner:
             ("balance", lambda: observations.alert_balance(cfg, snapshot, payload.get("alert"))),
             ("rooms", lambda: s.rooms.sync(s.history, plaza=s.plaza)),
             ("plaza", lambda: s.plaza.sync(s.session)),
-            ("screen", lambda: s.screens.tick(s.session, cfg.panel_remember_screen)),
             ("toasts", lambda: self._toasts(s)),
             ("page errors", lambda: observations.drain_page_errors(payload.get("errors"))),
             ("heartbeat", lambda: observations.heartbeat(cfg, snapshot)),

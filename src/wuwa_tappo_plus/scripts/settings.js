@@ -10,7 +10,7 @@
     exportPath: null, exportError: false, accessories: {},
     _test: {},
     preferences: { auto_open: true, balance_reminder: true, bubble: true, animation: true,
-                   remember_screen: true, auto_emote: false, pause_clicks: false,
+                   auto_emote: false, pause_clicks: false,
                    game_mode_plus: true, game_mode_opacity: 30, auto_emote_rate: 20,
                    game_mode_apps: [] }
   };
@@ -101,7 +101,6 @@
     ['balance_reminder', '余额提醒', '余额不足时提醒，并显示宝箱倒计时；不影响其他气泡。'],
     ['bubble', '气泡显示', '显示 Plus 气泡，包括余额提醒和小黑屋模式文字。'],
     ['animation', '气泡动画', '让气泡轻轻跳动；关闭后保留静态气泡。'],
-    ['remember_screen', '屏幕记忆', '记住桌宠所在的显示器，重启后自动回到该屏幕；显示器不可用时保持原样。'],
     ['hello_boss', '王总好模式', '让房间里的其他桌宠都面朝你，仅在本机生效'],
     ['pause_clicks', '小黑屋模式', '暂停累积和上报新的点击，但仍保留桌宠敲击动画']
   ];

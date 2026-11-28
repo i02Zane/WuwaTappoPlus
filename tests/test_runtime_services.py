@@ -14,7 +14,7 @@ class ServiceLifetimeTests(unittest.TestCase):
         self.addCleanup(stack.close)
         names = ("TargetDiscovery", "cdp.Session", "PetPage", "PageObservations",
                  "SettingsBridge", "DailyReport", "RoomBridge", "PlazaBridge",
-                 "RoomHistory", "ToastBridge", "ScreenKeeper", "ChestCache",
+                 "RoomHistory", "ToastBridge", "ChestCache",
                  "game_mode.GameModeController")
         self.factories = {}
         for name in names:
@@ -27,7 +27,7 @@ class ServiceLifetimeTests(unittest.TestCase):
 
     def test_partial_construction_closes_previously_opened_resources(self):
         with self.assertRaises(OSError):
-            self.make_services(fail="ScreenKeeper")
+            self.make_services(fail="ChestCache")
         for name in ("cdp.Session", "SettingsBridge", "DailyReport", "RoomBridge",
                      "RoomHistory", "ToastBridge"):
             self.factories[name].return_value.close.assert_called_once_with()

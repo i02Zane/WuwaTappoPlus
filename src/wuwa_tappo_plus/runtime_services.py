@@ -8,7 +8,6 @@ from .pet_page import PetPage
 from .plaza import PlazaBridge
 from .reports import DailyReport
 from .rooms import RoomBridge, RoomHistory
-from .screens import ScreenKeeper
 from .settings import SettingsBridge
 from .toasts import ToastBridge
 
@@ -44,7 +43,6 @@ class RuntimeServices:
             self.plaza = PlazaBridge(log)
             self.history = RoomHistory(log, limit=cfg.room_history)
             self.toasts = ToastBridge(cfg.port, cfg.host, log, discovery=self.discovery)
-            self.screens = ScreenKeeper(log)
             self.chests = ChestCache(log)
             self.game_mode = game_mode.GameModeController(log, detector=detector)
         except BaseException:

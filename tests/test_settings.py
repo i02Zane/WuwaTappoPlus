@@ -25,7 +25,7 @@ class PreferenceTests(unittest.TestCase):
     def test_default_switches_keep_clicks_running(self):
         self.assertEqual(Config({}).preferences,
                          {"auto_open": True, "balance_reminder": True, "bubble": True, "animation": True,
-                          "remember_screen": True, "hello_boss": False, "pause_clicks": False,
+                          "hello_boss": False, "pause_clicks": False,
                           "auto_emote": False,
                           "auto_emote_rate": 20,
                           "game_mode_plus": True, "game_mode_opacity": 30,
@@ -112,13 +112,6 @@ class PreferenceTests(unittest.TestCase):
         self.assertTrue(tomllib.loads(self.path.read_text(encoding="utf-8"))["clicks"]["auto_emote"])
         self.assertFalse(save_preferences({"auto_emote": False}, self.path).auto_emote)
 
-    def test_screen_memory_switch_is_saved_to_the_panel_section(self):
-        saved = save_preferences({"remember_screen": False}, self.path)
-        self.assertFalse(saved.panel_remember_screen)
-        parsed = tomllib.loads(self.path.read_text(encoding="utf-8"))
-        self.assertIs(parsed["panel"]["remember_screen"], False)
-        self.assertNotIn("keep_open", parsed["panel"])
-
     def test_save_keeps_other_values_and_comments(self):
         source = "# keep this\n[app]\nexe = 'D:\\Pets\\WuwaTappo.exe'\nport = 9223\n"
         self.path.write_text(source, encoding="utf-8")
@@ -162,6 +155,7 @@ class PreferenceTests(unittest.TestCase):
         cfg = Config({"inject": {"poll_ms": 5, "verify_ms": 5, "stale_ms": 5,
                                  "lock_ms": 5, "min_balance": 1200},
                       "alerts": {"low": 1, "critical": 1},
+                      "panel": {"remember_screen": True},
                       "mystery": {"x": 1}})
         self.assertEqual(cfg.inject_cfg["poll_ms"], 1000)
         self.assertEqual(cfg.inject_cfg["verify_ms"], 2000)
@@ -169,10 +163,12 @@ class PreferenceTests(unittest.TestCase):
         self.assertNotIn("lock_ms", cfg.inject_cfg)
         self.assertEqual((cfg.alert_low, cfg.alert_critical), (2200, 1200))
         self.assertEqual(cfg.inject_cfg["min_balance"], 1200)
+        self.assertNotIn("remember_screen", cfg.preferences)
 
     def test_only_boolean_whitelisted_preferences_are_writable(self):
         original = self.path.read_bytes()
-        for data in ({"host": False}, {"auto_open": "false"}, {"bubble": 0}):
+        for data in ({"host": False}, {"auto_open": "false"}, {"bubble": 0},
+                     {"remember_screen": False}):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 save_preferences(data, self.path)
             self.assertEqual(self.path.read_bytes(), original)
@@ -285,11 +281,11 @@ class BridgeTests(unittest.TestCase):
             cfg = self.bridge.sync(Config({}))
         self.assertFalse(cfg.alert_animation)
 
-    def test_panel_toggle_uses_same_save_and_acknowledgement_path(self):
-        cfg, update = self.sync_request({"id": "panel", "key": "remember_screen", "value": False})
-        self.assertFalse(cfg.panel_remember_screen)
+    def test_room_toggle_uses_same_save_and_acknowledgement_path(self):
+        cfg, update = self.sync_request({"id": "panel", "key": "hello_boss", "value": True})
+        self.assertTrue(cfg.hello_boss)
         self.assertEqual(update["ack"], [{"id": "panel"}])
-        self.assertFalse(update["preferences"]["remember_screen"])
+        self.assertTrue(update["preferences"]["hello_boss"])
 
     def test_accessory_override_is_saved_and_returned(self):
         _, update = self.sync_request({"id": "acc", "action": "save_accessory",
@@ -349,9 +345,6 @@ class ConfigSyncTests(unittest.TestCase):
             "low = 3000\n"
             "critical = 2000\n"
             "bubble = false\n"
-            "\n"
-            "[panel]\n"
-            "keep_open = true\n"
         )
         self.assertTrue(sync_config(self.path))
         text = self.read()
@@ -360,7 +353,6 @@ class ConfigSyncTests(unittest.TestCase):
         self.assertNotIn("poll_ms", text)
         self.assertNotIn("low =", text)
         self.assertNotIn("# old tier comment", text)
-        self.assertNotIn("keep_open", text)
 
         parsed = tomllib.loads(text)
         self.assertEqual(parsed["app"]["port"], 9333)
@@ -381,10 +373,13 @@ class ConfigSyncTests(unittest.TestCase):
         self.assertFalse(sync_config(self.path))
 
     def test_unknown_sections_are_left_alone(self):
-        self.write(DEFAULT_TOML + "\n[mystery]\nx = 1\n")
+        self.write(DEFAULT_TOML + "\n[mystery]\nx = 1\n"
+                   "\n[panel]\nremember_screen = true\n")
         sync_config(self.path)
         self.assertEqual(tomllib.loads(self.read())["mystery"], {"x": 1})
         self.assertIn("[mystery]", self.read())
+        # The retired panel section follows the same unknown-section policy.
+        self.assertEqual(tomllib.loads(self.read())["panel"], {"remember_screen": True})
 
     def test_invalid_toml_raises_instead_of_being_mangled(self):
         self.write("[app]\nport = 1\nport = 2\n")
