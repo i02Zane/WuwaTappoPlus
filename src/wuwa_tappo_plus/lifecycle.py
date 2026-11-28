@@ -16,13 +16,16 @@ from .operations import Progress
 from .paths import DATA_DIR
 
 
+FIRST_DEBUG_PORT = 9222
 PORT_ATTEMPTS = 5
+PORT_RELEASE_RETRIES = 10
+PORT_RELEASE_INTERVAL = 0.2
 
 
-def _choose_policy_ports(base):
-    """Policy-free candidate ports, starting at the configured one."""
+def _choose_policy_ports():
+    """Policy-free candidate ports, always starting at 9222."""
     ports = []
-    for port in range(base, base + PORT_ATTEMPTS):
+    for port in range(FIRST_DEBUG_PORT, FIRST_DEBUG_PORT + PORT_ATTEMPTS):
         conflicts = win.policy_conflicts(port)
         values = [c for c in conflicts if c["kind"] == "value"]
         if values:
@@ -31,6 +34,19 @@ def _choose_policy_ports(base):
             continue
         ports.append(port)
     return ports, []
+
+
+def _select_debug_port(ports, cfg, *, app_was_running):
+    for port in ports:
+        if win.port_available(port, cfg.host):
+            return port
+        if app_was_running and port == cfg.port:
+            # The main process is gone, but its WebView may still own the port.
+            for _ in range(PORT_RELEASE_RETRIES):
+                time.sleep(PORT_RELEASE_INTERVAL)
+                if win.port_available(port, cfg.host):
+                    return port
+    return None
 
 
 def _write_app_value(key, value):
@@ -105,7 +121,7 @@ def install(cfg, callback=None):
         progress.add("completed", "桌宠程序：%s" % exe)
 
         progress.stage = "check_policy"
-        ports, conflicts = _choose_policy_ports(cfg.port)
+        ports, conflicts = _choose_policy_ports()
         if conflicts:
             details = "; ".join("%s\\%s = %s" % (c["hive"], c["name"], c["value"]) for c in conflicts)
             return progress.add("failed", "检测到策略冲突，未更改安装设置：%s" % details)
@@ -125,7 +141,7 @@ def install(cfg, callback=None):
             progress.add("skipped", "桌宠未运行，无需停止。")
 
         progress.stage = "select_port"
-        port = next((p for p in ports if win.port_available(p, cfg.host)), None)
+        port = _select_debug_port(ports, cfg, app_was_running=app_running)
         if port is None:
             if app_running:
                 win.launch_app(exe)

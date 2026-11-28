@@ -294,6 +294,14 @@ class InstallTests(unittest.TestCase):
         mocks["win.write_policy"].assert_called_once_with(9223)
         mocks["cdp.probe_port"].assert_any_call(9223)
 
+    def test_reinstall_starts_at_9222_even_if_previous_port_was_higher(self):
+        mocks = self.startup_mocks()
+        mocks["load"].return_value = Config({"app": {"port": 9232}})
+        self.assertEqual(cli.cmd_install([]), 0)
+        mocks["win.port_available"].assert_called_once_with(9222, "127.0.0.1")
+        mocks["write_config_port"].assert_called_once_with(9222)
+        mocks["win.write_policy"].assert_called_once_with(9222)
+
     def test_all_ports_busy_restores_the_app(self):
         mocks = self.startup_mocks()
         mocks["win.port_available"].return_value = False

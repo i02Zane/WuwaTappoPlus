@@ -83,6 +83,25 @@ class InstallerTests(unittest.TestCase):
         self.stop.assert_not_called()
         self.assertFalse((self.program/'install.json').exists())
 
+    def test_prepare_checks_lower_ports_then_waits_for_the_old_webview_port(self):
+        self.load.return_value = Config({'app': {'port': 9223}})
+        self.path.write_text(DEFAULT_TOML.replace('port = 9222', 'port = 9223'), encoding='utf-8')
+        self.processes.return_value = [(42, self.find.return_value)]
+        probes = []
+
+        def check(port, host):
+            self.stop.assert_called_once()
+            self.stop_app.assert_called_once()
+            probes.append(port)
+            return port == 9223 and probes.count(port) == 2
+
+        self.available.side_effect = check
+        with patch.object(lifecycle.time, 'sleep') as wait:
+            installer.prepare()
+        self.assertEqual(probes, [9222, 9223, 9223])
+        wait.assert_called_once()
+        self.assertIn('port = 9223', self.path.read_text(encoding='utf-8'))
+
     def test_unknown_daemon_prevents_replacing_program_files(self):
         failed = OperationResult('failed')
         from wuwa_tappo_plus.operations import StepResult

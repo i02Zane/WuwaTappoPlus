@@ -56,7 +56,7 @@ DEFAULT_TOML = """\
 [app]
 # Absolute path to the app. Leave empty to auto-detect from the registry.
 exe = ""
-# Debug port written into the WebView2 policy. Change only if 9222 is taken.
+# Debug port written by installation; each repair checks 9222 first.
 port = 9222
 host = "127.0.0.1"
 

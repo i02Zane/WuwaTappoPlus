@@ -39,7 +39,7 @@ def prepare():
     exe = win.find_exe(cfg.exe)
     if exe is None:
         raise OSError("未找到 WuwaTappo.exe，请先安装桌宠或设置 app.exe。")
-    candidates, conflicts = lifecycle._choose_policy_ports(cfg.port)
+    candidates, conflicts = lifecycle._choose_policy_ports()
     if conflicts or not candidates:
         raise OSError("WebView2 调试策略冲突，请先运行 doctor --policy 检查。")
     # Emitted only after read-only checks; Setup may resume after this point.
@@ -48,7 +48,7 @@ def prepare():
     if running and win.stop_app(exe) is None:
         raise OSError("无法停止桌宠，请关闭桌宠后重试。")
     try:
-        port = next((value for value in candidates if win.port_available(value, cfg.host)), None)
+        port = lifecycle._select_debug_port(candidates, cfg, app_was_running=running)
         if port is None:
             raise OSError("候选调试端口均被占用。")
         lifecycle.write_config_exe(exe)
