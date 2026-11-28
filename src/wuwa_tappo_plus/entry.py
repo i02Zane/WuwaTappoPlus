@@ -19,7 +19,6 @@ def probe():
     from .settings import SettingsBridge
     from .pet_page import inject_source
     from .toasts import ToastBridge
-    from .plaza import PlazaBridge
 
     class QuietLog:
         pass
@@ -27,8 +26,7 @@ def probe():
     sources = {"game_mode": game_mode.source(), "pet": inject_source(Config({})),
                "settings": SettingsBridge(9222, "127.0.0.1", QuietLog()).source,
                "rooms": RoomBridge(9222, "127.0.0.1", QuietLog()).source,
-               "toast": ToastBridge(9222, "127.0.0.1", QuietLog()).source,
-               "plaza": PlazaBridge(QuietLog()).source}
+               "toast": ToastBridge(9222, "127.0.0.1", QuietLog()).source}
     if any("__VERSION__" in source or "__CFG__" in source for source in sources.values()):
         raise RuntimeError("unrendered script template")
     licenses = []

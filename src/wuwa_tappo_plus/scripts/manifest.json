@@ -5,8 +5,7 @@
     "settings-atlas.js"
   ],
   "rooms.js": [
-    "rooms-visibility.js",
-    "rooms-plaza.js"
+    "rooms-visibility.js"
   ],
   "inject.js": [
     "pet-actions.js",

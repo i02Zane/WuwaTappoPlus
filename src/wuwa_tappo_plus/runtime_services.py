@@ -5,7 +5,6 @@ from .chests import ChestCache
 from .observations import PageObservations
 from .pages import TargetDiscovery
 from .pet_page import PetPage
-from .plaza import PlazaBridge
 from .reports import DailyReport
 from .rooms import RoomBridge, RoomHistory
 from .settings import SettingsBridge
@@ -40,7 +39,6 @@ class RuntimeServices:
             self.settings = SettingsBridge(cfg.port, cfg.host, log, discovery=self.discovery)
             self.reports = DailyReport(log)
             self.rooms = RoomBridge(cfg.port, cfg.host, log, discovery=self.discovery)
-            self.plaza = PlazaBridge(log)
             self.history = RoomHistory(log, limit=cfg.room_history)
             self.toasts = ToastBridge(cfg.port, cfg.host, log, discovery=self.discovery)
             self.chests = ChestCache(log)
@@ -56,8 +54,7 @@ class RuntimeServices:
         controller = getattr(self, "game_mode", None)
         if controller is not None and session is not None and session.ws is not None:
             attempt(self.log, "game mode restore pending", lambda: controller.release(session))
-        for name in ("settings", "reports", "rooms", "history", "plaza", "toasts", "session"):
+        for name in ("settings", "reports", "rooms", "history", "toasts", "session"):
             resource = getattr(self, name, None)
             if resource is not None:
-                action = (lambda: resource.close(session)) if name == "plaza" else resource.close
-                attempt(self.log, "close " + name, action)
+                attempt(self.log, "close " + name, resource.close)

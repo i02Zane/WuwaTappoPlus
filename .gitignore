@@ -26,9 +26,8 @@ dist/
 chests.json
 chests.tmp
 
-# Local environment files and generated plaza client
+# Local environment files and legacy generated plaza resources
 .env*
-!.env.example
 node_modules/
 src/wuwa_tappo_plus/scripts/plaza-client.bundle.js
 src/wuwa_tappo_plus/scripts/plaza-config.json

@@ -39,7 +39,7 @@ class RunnerTests(unittest.TestCase):
         self.events = []
         self.services = SimpleNamespace(**{
             name: Mock() for name in ("session", "pet", "settings", "reports", "rooms",
-                                     "plaza", "history", "toasts", "chests",
+                                     "history", "toasts", "chests",
                                      "observations", "game_mode", "close")})
         self.services.session.ws = object()
         self.services.session.target = {"url": "pet"}
@@ -56,7 +56,7 @@ class RunnerTests(unittest.TestCase):
             ("pet.accessory_base", {"file": "hat"}), ("game_mode.tick", None),
             ("observations.drain_clicks", None), ("observations.note_block", None),
             ("observations.alert_balance", None), ("rooms.sync", None),
-            ("plaza.sync", None), ("toasts.poll", [(10, "hi")]),
+            ("toasts.poll", [(10, "hi")]),
             ("observations.log_toast", None), ("observations.drain_page_errors", None),
             ("observations.heartbeat", None),
         )
@@ -90,7 +90,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.clock.waits, [1.0, 1.0])
         self.services.pet.poll.assert_called_with(self.cfg, {})
         self.services.observations.alert_balance.assert_called_with(self.cfg, self.payload["state"], None)
-        self.services.rooms.sync.assert_called_with(self.services.history, plaza=self.services.plaza)
+        self.services.rooms.sync.assert_called_with(self.services.history)
         self.services.toasts.poll.assert_called_with(10)
         self.assertEqual(self.services.settings.pet_accessory, {"file": "hat"})
         state = self.publisher.publish.call_args.args[3]

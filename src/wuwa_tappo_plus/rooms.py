@@ -238,7 +238,7 @@ class RoomBridge(PageBridge):
         self.seen = False
         self.last_error = None
 
-    def sync(self, history, clock=None, plaza=None):
+    def sync(self, history, clock=None):
         clock = clock or (lambda: datetime.now().timestamp())
         try:
             if self.ensure_connected() is None:
@@ -247,13 +247,9 @@ class RoomBridge(PageBridge):
             identity = connection_key(self.session)
             if not state:
                 return
-            if plaza is not None:
-                plaza.bind_panel(self.session)
-            ack = self._apply_requests(history, state.get("requests") or [], plaza=plaza)
+            ack = self._apply_requests(history, state.get("requests") or [])
             self._observe(history, state.get("current"), clock)
             payload = json.dumps({"rooms": history.recent(), "ack": ack}, ensure_ascii=False)
-            if plaza is not None:
-                payload = json.dumps({"rooms": history.recent(), "ack": ack, "plaza": plaza.state}, ensure_ascii=False)
             self.require_current(identity)
             self.session.js("window.__WUT_ROOMS__.update(%s); 1" % payload)
         except cdp.StaleResponse:
@@ -263,16 +259,14 @@ class RoomBridge(PageBridge):
             self.close()
 
     @staticmethod
-    def _apply_requests(history, requests, plaza=None):
+    def _apply_requests(history, requests):
         ack = []
         for request in requests[:10]:
             if not isinstance(request, dict) or not isinstance(request.get("id"), str):
                 continue
             result = {"id": request["id"]}
             action = request.get("action")
-            if action == "plaza" and plaza is not None:
-                stored = plaza.queue(request)
-            elif action == "forget":
+            if action == "forget":
                 stored = history.forget(request.get("room_id"))
             elif action == "pin":
                 stored = history.set_pinned(request.get("room_id"), request.get("pinned"))

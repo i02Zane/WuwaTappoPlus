@@ -50,7 +50,7 @@ def main():
         extracted = json.loads(setup_report.read_text(encoding="utf-8"))
         assert extracted["frozen"] and extracted["version"] == __version__
         assert extracted["scripts"] == dict.fromkeys(
-            ("pet", "settings", "rooms", "toast", "game_mode", "plaza"), __version__)
+            ("pet", "settings", "rooms", "toast", "game_mode"), __version__)
         print("Inno installer extraction and payload probe passed without installation.", flush=True)
 
         def run(*args, timeout=15):
@@ -61,7 +61,7 @@ def main():
         probe = json.loads((data / "probe.json").read_text(encoding="utf-8"))
         assert probe["frozen"] and probe["version"] == __version__
         assert Path(probe["data_dir"]) == data
-        assert set(probe["scripts"]) == {"pet", "settings", "rooms", "toast", "game_mode", "plaza"}
+        assert set(probe["scripts"]) == {"pet", "settings", "rooms", "toast", "game_mode"}
         assert all(version == __version__ for version in probe["scripts"].values())
         assert len(probe["licenses"]) == 7
         run("--output", data / "help.txt", "help")

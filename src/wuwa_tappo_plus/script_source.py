@@ -5,8 +5,7 @@ import json
 from .paths import SCRIPTS_DIR
 
 MODULE_MARKER = "/* @modules */"
-ENTRY_SCRIPTS = ("inject.js", "settings.js", "rooms.js", "toast.js", "game_mode.js",
-                 "plaza-client.bundle.js")
+ENTRY_SCRIPTS = ("inject.js", "settings.js", "rooms.js", "toast.js", "game_mode.js")
 
 
 def module_manifest():
@@ -29,4 +28,4 @@ def read_script(name):
 def script_files():
     """The resource inventory used by frozen release smoke checks."""
     parts = [part for modules in module_manifest().values() for part in modules]
-    return tuple(dict.fromkeys((*ENTRY_SCRIPTS, "manifest.json", *parts, "plaza-config.json")))
+    return tuple(dict.fromkeys((*ENTRY_SCRIPTS, "manifest.json", *parts)))

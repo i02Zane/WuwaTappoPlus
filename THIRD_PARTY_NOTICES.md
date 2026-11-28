@@ -23,10 +23,6 @@ build dependencies are not runtime requirements of Wuwa Tappo Plus.
 Wuwa Tappo itself is a separate third-party application. Its executable,
 artwork and game assets are not included in this project or the release executable.
 
-## JavaScript build tooling
-
-esbuild is used only during development to bundle project-owned scripts. No CloudBase SDK or other third-party JavaScript runtime is shipped.
-
 ## Windows installer
 
 Inno Setup builds the installer and uninstaller. Copyright (C) 1997-2026 Jordan Russell; portions Copyright (C) 2000-2026 Martijn Laan. See `licenses/InnoSetup.txt` and https://jrsoftware.org/.

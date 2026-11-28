@@ -223,12 +223,8 @@ class EntryTests(unittest.TestCase):
         with patch.object(cli, "load") as load:
             result = entry.probe()
         load.assert_not_called()
-        self.assertEqual(set(result["scripts"]), {"pet", "settings", "rooms", "toast", "game_mode", "plaza"})
+        self.assertEqual(set(result["scripts"]), {"pet", "settings", "rooms", "toast", "game_mode"})
         from wuwa_tappo_plus.script_source import script_files
         inventory = {path.name for path in paths.SCRIPTS_DIR.iterdir()
                      if path.suffix in (".js", ".json")}
-        # A source checkout needs no Node build. These two generated resources
-        # are mandatory in the release inventory, checked by smoke_release.py.
-        generated = {"plaza-client.bundle.js", "plaza-config.json"}
-        self.assertLessEqual(generated, set(script_files()))
-        self.assertEqual(set(script_files()), inventory | generated)
+        self.assertEqual(set(script_files()), inventory)

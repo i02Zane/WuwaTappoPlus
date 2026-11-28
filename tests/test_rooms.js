@@ -15,7 +15,6 @@ function button() {
 }
 
 function load(nodes = {}, extras = {}) {
-  const plazaCommands = [];
   const context = {
     window: extras.window || {},
     document: {
@@ -39,11 +38,9 @@ function load(nodes = {}, extras = {}) {
     set(value) { this._value = value; },
     get() { return this._value; }
   });
-  context.window.__wutPlazaAction = value => plazaCommands.push(JSON.parse(value));
   context.window.HTMLInputElement = HTMLInputElement;
   context.window.Event = context.Event;
   vm.runInNewContext(loadScript('rooms.js'), context);
-  context.window.__WUT_ROOMS__.plazaCommands = plazaCommands;
   return context.window.__WUT_ROOMS__;
 }
 
@@ -223,7 +220,7 @@ test('a failed acknowledgement is surfaced', () => {
   assert.match(rooms.error, /未能保存/);
 });
 
-function historyView(withPlaza = false, fresh = false) {
+function historyView(fresh = false) {
   let insertions = 0;
   function element() {
     let content = '';
@@ -262,17 +259,6 @@ function historyView(withPlaza = false, fresh = false) {
   list.className = 'wut-rooms-list';
   host.appendChild(badge);
   host.appendChild(list);
-  let plazaList, plazaControls;
-  if (withPlaza) {
-    const head = element(); head.className = 'wut-rooms-head'; host.appendChild(head);
-    const view = element(); view.className = 'wut-plaza-view'; host.appendChild(view);
-    plazaList = element();
-    plazaControls = Object.fromEntries(['.wut-plaza-note', '.wut-plaza-page', '[data-plaza="previous"]',
-      '[data-plaza="next"]', '[data-plaza="refresh"]', '[data-plaza="reset"]', '[data-plaza="random"]'].map(key => [key, element()]));
-    plazaControls['.wut-plaza-list'] = plazaList;
-    view.querySelector = selector => plazaControls[selector] || null;
-    host.querySelectorAll = () => [];
-  }
   const hosts = fresh ? {} : { 'wut-rooms': host };
   const container = { querySelector: () => null,
     appendChild(child) { hosts[child.id] = child; } };
@@ -283,7 +269,7 @@ function historyView(withPlaza = false, fresh = false) {
       return element();
     }
   });
-  return { rooms, host, list, plazaList, plazaControls, insertions: () => insertions };
+  return { rooms, host, list, insertions: () => insertions };
 }
 
 test('unchanged background heartbeats preserve hovered rows and their children', () => {
@@ -457,137 +443,4 @@ test('room visibility has no targets for a solo room and is removed on leave or 
   solo.click(); assert.equal(solo.hide.disabled, true); assert.equal(solo.show.disabled, true);
   solo.leaveRoom(); assert.equal(solo.control, undefined);
   const room = visibilityView([true]); room.rooms.uninstall(); assert.equal(room.control, undefined);
-});
-
-test('owner actions sit beside leave and require confirmation before publication or withdrawal', async () => {
-  const hosts = {};
-  let label = '', writes = 0;
-  const controlButton = { get textContent() { return label; }, set textContent(value) { label = value; writes++; },
-    addEventListener(name, callback) { this[name] = callback; } };
-  const status = { textContent: '' };
-  const parent = { insertBefore(node, before) { assert.equal(before, leave); hosts[node.id] = node; node.parentNode = parent; } };
-  const leave = { offsetWidth: 135, parentNode: parent, disabled: false };
-  const control = { style: {}, setAttribute() {}, querySelector: selector => selector === 'button' ? controlButton : status,
-    remove() { delete hosts['wut-plaza-controls']; } };
-  let dialog;
-  function createElement(tag) {
-    if (tag !== 'dialog') return control;
-    const message = {};
-    const cancel = { addEventListener(name, handler) { this[name] = handler; } };
-    const ok = { addEventListener(name, handler) { this[name] = handler; } };
-    dialog = { message, cancel, ok, setAttribute() {}, addEventListener() {}, showModal() { this.open = true; },
-      remove() { this.open = false; delete hosts['wut-plaza-confirm']; },
-      querySelector(selector) { return selector === 'p' ? message : selector === '.wut-confirm-cancel' ? cancel : ok; }
-    };
-    return dialog;
-  }
-  const module = { querySelector: selector => selector === '.room-number' ? { textContent: 'Room1234' } : null };
-  const container = { querySelector: () => null, appendChild(node) { hosts[node.id] = node; } };
-  const rooms = load({ '.room-module': module, '.room-module .panel-content': container, '.room-module .leave-room-btn': leave },
-    { hosts, createElement, body: { appendChild(node) { hosts[node.id] = node; } } });
-  const plaza = { logged: true, owner: false, room: 'Room1234', published: false, canWithdraw: false, items: [] };
-  rooms.update({ rooms: [], plaza }); assert.equal(hosts['wut-plaza-controls'], undefined);
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: true } });
-  assert.equal(control.parentNode, leave.parentNode); assert.equal(control.style.right, '145px');
-  assert.equal(controlButton.textContent, '发布到广场');
-  Object.defineProperty(hosts, 'wut-room-visibility', { configurable: true,
-    get: () => ({ offsetWidth: 280, remove() {} }) });
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: true } });
-  assert.equal(control.style.right, '145px');
-  const priorWrites = writes;
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: true } }); assert.equal(writes, priorWrites);
-  let pending = controlButton.click();
-  assert.equal(dialog.message.textContent, '发布到广场的房间将可以被任何人访问，是否要发布？');
-  assert.equal(rooms.plazaCommands.length, 0); dialog.cancel.click(); await pending;
-  assert.equal(rooms.plazaCommands.length, 0); assert.equal(controlButton.disabled, false);
-  pending = controlButton.click(); dialog.ok.click(); await pending;
-  assert.equal(rooms.plazaCommands[0].op, 'publish'); assert.equal(controlButton.textContent, '处理中…');
-  let id = rooms.plazaCommands[0].id; rooms.plazaCommands.length = 0; rooms.plazaCommands.length = 0;
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: true, published: true, canWithdraw: true }, ack: [{ id }] });
-  assert.equal(controlButton.textContent, '从广场撤下');
-  leave.disabled = true;
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: false, published: false, canWithdraw: true, withdrawRoom: 'Room1234' } });
-  assert.equal(controlButton.disabled, false);
-  assert.equal(controlButton.textContent, '从广场撤下');
-  pending = controlButton.click();
-  assert.equal(dialog.message.textContent, '是否要将房间从广场撤下？');
-  assert.equal(rooms.plazaCommands.length, 0); dialog.ok.click(); await pending;
-  assert.equal(rooms.plazaCommands[0].op, 'withdraw'); id = rooms.plazaCommands[0].id; rooms.plazaCommands.length = 0;
-  leave.disabled = false;
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: true }, ack: [{ id }] });
-  pending = controlButton.click();
-  rooms.update({ rooms: [], plaza: { ...plaza, owner: false } }); await pending;
-  assert.equal(rooms.plazaCommands.length, 0); assert.equal(hosts['wut-plaza-controls'], undefined);
-});
-
-test('an already selected plaza loads once when native login state becomes available', () => {
-  const rooms = load(); rooms.selectTab('plaza'); assert.equal(rooms.plazaCommands.length, 0);
-  rooms.update({ rooms: [], plaza: { logged: true, owner: false, items: [] } });
-  assert.equal(rooms.plazaCommands.length, 1); assert.equal(rooms.plazaCommands[0].op, 'list');
-  rooms.update({ rooms: [], plaza: { logged: true, owner: false, items: [] } });
-  assert.equal(rooms.plazaCommands.length, 1);
-});
-
-test('switching tabs and reopening a panel respects the backend-wide refresh deadline', () => {
-  const plaza = { logged: true, owner: false, items: [], nextRefreshAt: Date.now() + 30000 };
-  for (let i = 0; i < 2; i++) {
-    const view = historyView(true, true);
-    const rooms = view.rooms;
-    rooms.update({ rooms: [], plaza });
-    for (const tab of ['plaza', 'recent', 'plaza']) {
-      view.host.click({ target: { closest: selector =>
-        selector === '[data-tab]' ? { dataset: { tab } } : null },
-        preventDefault() {}, stopPropagation() {} });
-      assert.equal(view.host.querySelector('.wut-plaza-view').hidden, tab !== 'plaza');
-    }
-    rooms.plazaRequest('list', 1);
-    assert.equal(rooms.plazaCommands.length, 0);
-  }
-});
-
-function plazaRoom(room_code, expires_at = new Date(Date.now() + 60000).toISOString()) {
-  return { room_code, expires_at };
-}
-
-test('plaza row entry uses the native input and waits before clicking join', () => {
-  const field = input(), nativeJoin = button();
-  const rooms = load({ '.join-rooms-input': field, '.join-rooms-btn': nativeJoin });
-  rooms.update({ plaza: { logged: true, items: [plazaRoom('Room1234')] } });
-  assert.equal(rooms.enterPlaza('Room1234'), 'waiting');
-  assert.equal(field._value, 'Room1234'); assert.equal(nativeJoin.clicks, 0);
-  rooms.tick(); assert.equal(nativeJoin.clicks, 1); assert.equal(rooms.requests.length, 0);
-});
-
-test('random entry skips only expired and invalid rooms without requesting a list', () => {
-  const field = input(), nativeJoin = button();
-  const rooms = load({ '.join-rooms-input': field, '.join-rooms-btn': nativeJoin });
-  rooms.update({ plaza: { logged: true, items: [plazaRoom('Gone1234', new Date(Date.now() - 1).toISOString()), plazaRoom('bad!'), plazaRoom('Good1234')] } });
-  assert.equal(rooms.randomJoin(), 'waiting'); assert.equal(field._value, 'Good1234');
-  assert.equal(rooms.randomJoin(), 'waiting'); assert.equal(field.events.length, 1);
-  rooms.tick(); assert.equal(nativeJoin.clicks, 1); assert.equal(rooms.requests.length, 0);
-});
-
-test('random entry and row entry reject unavailable or expired cached rooms', () => {
-  const field = input(), nativeJoin = button();
-  const rooms = load({ '.join-rooms-input': field, '.join-rooms-btn': nativeJoin });
-  rooms.update({ plaza: { logged: true, items: [plazaRoom('Gone1234', new Date(Date.now() - 1).toISOString())] } });
-  assert.equal(rooms.randomJoin(), 'empty'); assert.equal(rooms.enterPlaza('Gone1234'), 'expired');
-  rooms.update({ plaza: { logged: false, items: [plazaRoom('Good1234')] } });
-  assert.equal(rooms.randomJoin(), 'unavailable'); assert.equal(rooms.enterPlaza('Good1234'), 'unavailable');
-  assert.equal(nativeJoin.clicks, 0); assert.equal(field.events.length, 0); assert.equal(rooms.requests.length, 0);
-});
-
-
-test('empty plaza message follows login changes and pagination stays enabled during refresh cooldown', () => {
-  const view = historyView(true);
-  assert.match(view.plazaList.children[0].textContent, /同步/);
-  view.rooms.update({ plaza: { logged: true, items: [], page: 1, hasMore: true, nextRefreshAt: Date.now() + 30000 } });
-  assert.match(view.plazaList.children[0].textContent, /暂时没有/);
-  assert.equal(view.plazaControls['[data-plaza="previous"]'].disabled, false);
-  assert.equal(view.plazaControls['[data-plaza="next"]'].disabled, false);
-  assert.equal(view.plazaControls['[data-plaza="refresh"]'].disabled, true);
-  view.rooms.plazaRequest('list', 2, false);
-  assert.equal(view.rooms.plazaCommands.at(-1).refresh, false);
-  view.rooms.update({ plaza: { logged: false, items: [] } });
-  assert.match(view.plazaList.children[0].textContent, /请先/);
 });

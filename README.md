@@ -220,7 +220,7 @@ Python 后台通过本机 CDP 连接桌宠的 WebView2，注入自动点击与�
 
 ## 隐私说明
 
-本工具的本地数据、广场上传字段和用户控制权见 [隐私说明](PRIVACY.md)。简要来说：配置、日志、房间历史和点击统计只保存在本机；只有主动使用「联机广场（测试）」时，才会把匿名身份、房间号和时间发送到广场服务器。不收集游戏账号、按键内容或聊天内容。
+本工具的本地数据和用户控制权见 [隐私说明](PRIVACY.md)。配置、日志、房间历史和点击统计保存在本机。公开房间和随机加入使用官方功能，Plus 不再提供独立联机广场。
 
 ## 开发
 
@@ -244,17 +244,16 @@ src/wuwa_tappo_plus/  Python 包
   runtime_state.py   实例锁与原子状态发布
   cdp.py / ws.py     本机 CDP 与 WebSocket
   pages.py           三秒共享页面发现、独立连接与注入挂载生命周期
-  cdp_events.py      独立读线程的事件通道与页面代次校验
   win.py / scheduler.py  策略、自启动、原生 COM 计划任务和进程管理
   installer.py       安装器固定操作与原用户/提权职责分离
   config.py          配置加载和原子保存
   settings.py / rooms.py / reports.py / toasts.py  设置桥接、房间历史、点击数统计、气泡日志
   script_source.py   按 manifest.json 装配本地脚本模块
-  scripts/           三个注入入口、私有功能模块与生成的广场 bundle
+  scripts/           三个注入入口与私有功能模块
     settings.js      设置表单、保存回执与统计
     settings-token/apps/atlas.js  Token、白名单弹窗与图鉴
     rooms.js         房间历史、收藏、原生回跳与样式
-    rooms-plaza/visibility.js  广场与成员显隐
+    rooms-visibility.js  成员显隐
     inject.js        自动开箱、重试与调度
     pet-state/actions/reminders/appearance.js  快照、动作包装、气泡与外观
 tests/               Python 与 JavaScript 回归测试
@@ -270,7 +269,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[build]"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m compileall -q src tests tools launch.py
-node --test tests/test_game_mode.js tests/test_bubble.js tests/test_panel.js tests/test_rooms.js tests/test_toast.js tests/test_plaza.js
+node --test tests/test_game_mode.js tests/test_bubble.js tests/test_panel.js tests/test_rooms.js tests/test_toast.js
 ```
 
 不安装开发依赖也可运行 `python tools/run_tests.py`。运行项目本身仅依赖 Python 标准库；构建安装包需要 PyInstaller 和 Inno Setup 6.5+（`ISCC.exe`）。可通过 `WUWA_INNO_COMPILER` 指定编译器的绝对路径；构建器也会检查 PATH 和常见安装目录。
@@ -295,7 +294,3 @@ node --test tests/test_game_mode.js tests/test_bubble.js tests/test_panel.js tes
 ### 房间内桌宠显隐
 
 进入联机房间后，成员列表上方显示「房间成员」表头，右侧两个眼睛图标分别显示/隐藏当前在线的其他桌宠；悬停可查看操作说明。自己的桌宠不受影响，没有对应操作时图标禁用，离房后表头移除。
-
-## 联机广场（开发预览）
-
-联机页可在「最近房间」与「联机广场（测试）」之间切换；房主主动确认后公开或撤下房间码。列表不展示人数，加入是否成功由原生软件判断（20 人限制包含在线和离线成员）。随机进入只使用当前有效缓存页，不自动连续尝试。公告有效 15 分钟，每 5 分钟续期；续期不提升排名。手动刷新等待 30 秒，翻页无需等待。广场不读取或上传官方 Token，匿名身份由后台保管，详见 [隐私说明](PRIVACY.md) 和 [开发说明](docs/plaza.md)。源码开发或构建 EXE 前运行 npm ci，构建使用默认 HTTPS API 地址，无需配置密钥。

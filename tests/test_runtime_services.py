@@ -13,7 +13,7 @@ class ServiceLifetimeTests(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         names = ("TargetDiscovery", "cdp.Session", "PetPage", "PageObservations",
-                 "SettingsBridge", "DailyReport", "RoomBridge", "PlazaBridge",
+                 "SettingsBridge", "DailyReport", "RoomBridge",
                  "RoomHistory", "ToastBridge", "ChestCache",
                  "game_mode.GameModeController")
         self.factories = {}
@@ -31,8 +31,6 @@ class ServiceLifetimeTests(unittest.TestCase):
         for name in ("cdp.Session", "SettingsBridge", "DailyReport", "RoomBridge",
                      "RoomHistory", "ToastBridge"):
             self.factories[name].return_value.close.assert_called_once_with()
-        self.factories["PlazaBridge"].return_value.close.assert_called_once_with(
-            self.factories["cdp.Session"].return_value)
 
     def test_restore_runs_first_and_each_close_failure_leaves_remaining_cleanup_running(self):
         services = self.make_services()
@@ -45,14 +43,13 @@ class ServiceLifetimeTests(unittest.TestCase):
             return call
 
         services.game_mode.release.side_effect = failing("restore")
-        names = ("settings", "reports", "rooms", "history", "plaza", "toasts", "session")
+        names = ("settings", "reports", "rooms", "history", "toasts", "session")
         for name in names:
             getattr(services, name).close.side_effect = failing(name)
         services.close()
         self.assertEqual(events, ["restore", *names])
         services.game_mode.release.assert_called_once_with(services.session)
-        services.plaza.close.assert_called_once_with(services.session)
-        self.assertEqual(self.log.warn.call_count, 8)
+        self.assertEqual(self.log.warn.call_count, 7)
 
     def test_disconnected_shutdown_leaves_game_mode_recovery_for_next_connection(self):
         services = self.make_services()
