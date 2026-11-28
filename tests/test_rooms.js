@@ -368,7 +368,9 @@ test('pinning survives stale heartbeats, acknowledges storage and can be undone'
 function visibilityView(hidden = [false, true], delayed = false) {
   const hosts = {}, listeners = {};
   let inRoom = true, writes = 0;
+  let eyeLeft = 366;
   const eyes = hidden.map(value => ({ hidden: value, disabled: false, clicks: 0,
+    getBoundingClientRect() { return { left: eyeLeft, width: 36 }; },
     classList: { contains() { return this.eye.hidden; } },
     click() { this.clicks++; if (!delayed) this.hidden = !this.hidden; } }));
   eyes.forEach(eye => { eye.classList.eye = eye; });
@@ -380,10 +382,12 @@ function visibilityView(hidden = [false, true], delayed = false) {
   members.parentNode = container;
   const module = { querySelector: selector => inRoom && selector === '.leave-room-btn' ? leave : null };
   const list = { children: [{ className: 'wut-rooms-empty' }] }, note = { dataset: {} };
-  const history = { querySelector: selector => selector === '.wut-rooms-list' ? list : selector === '.wut-plaza-view' ? null : note };
+  const history = { querySelector: selector => selector === '.wut-rooms-list' ? list : note };
   function createElement(tag = 'div') {
     let text = '';
     return { tagName: tag.toUpperCase(), style: {}, children: [], attributes: {}, setAttribute(key, value) { this.attributes[key] = value; },
+      get firstElementChild() { return this.children[0]; },
+      getBoundingClientRect() { return { left: 26 }; },
       get textContent() { return text; }, set textContent(value) { if ((this.id || '').startsWith('wut-room-visibility')) writes++; text = value; },
       addEventListener(type, handler) { listeners[this.id + ':' + type] = handler; },
       appendChild(child) { this.children.push(child); },
@@ -393,6 +397,7 @@ function visibilityView(hidden = [false, true], delayed = false) {
   }
   const rooms = load({ '.room-module': module, '.room-module .panel-content': container }, { hosts, createElement });
   return { rooms, eyes, leave, hosts, get members() { return members; }, get control() { return hosts['wut-room-visibility']; },
+    moveEye(left) { eyeLeft = left; rooms.tick(); },
     get show() { return hosts['wut-room-visibility']?.querySelector('#wut-room-visibility-show'); },
     get hide() { return hosts['wut-room-visibility']?.querySelector('#wut-room-visibility-hide'); },
     writes: () => writes,
@@ -400,6 +405,17 @@ function visibilityView(hidden = [false, true], delayed = false) {
     rebuildMembers() { members = { parentNode: container }; rooms.tick(); },
     leaveRoom() { inRoom = false; hosts['wut-rooms'] = history; rooms.tick(); } };
 }
+
+test('visibility controls follow the native eye column as the member layout changes', () => {
+  const f = visibilityView();
+  const title = f.control.firstElementChild;
+  assert.equal(title.style.flexBasis, '340px');
+  f.moveEye(310);
+  assert.equal(title.style.flexBasis, '284px');
+  f.eyes.forEach(eye => { eye.disabled = true; });
+  f.rooms.tick();
+  assert.equal(title.style.flexBasis, '');
+});
 
 test('one-click room visibility hides only visible native members and can show everyone again', () => {
   const f = visibilityView([false, true, false]);

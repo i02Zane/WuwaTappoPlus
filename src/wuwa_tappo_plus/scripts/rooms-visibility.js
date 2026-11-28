@@ -69,6 +69,16 @@
         members.parentNode.insertBefore(control, members);
       }
       var buttons = memberButtons(container);
+      var titleNode = control.firstElementChild;
+      var eye = buttons[0];
+      if (titleNode) {
+        // The native nickname column can shrink when owner actions are present.
+        // Start the two-button group at the first visible native eye column.
+        var width = eye && eye.getBoundingClientRect().width
+          ? eye.getBoundingClientRect().left - titleNode.getBoundingClientRect().left : -1;
+        var basis = width >= 0 ? width + 'px' : '';
+        if (titleNode.style.flexBasis !== basis) titleNode.style.flexBasis = basis;
+      }
       var visible = buttons.filter(function (button) { return !button.classList.contains('room-invisible'); }).length;
       if (visibilityUntil && (visibilityTarget ? visible === buttons.length : visible === 0)) visibilityUntil = 0;
       var pending = visibilityUntil > Date.now();
