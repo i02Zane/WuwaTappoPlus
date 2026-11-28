@@ -92,6 +92,51 @@
   var MAX_ATTEMPTS = 5;
   // How long the failure bubble stays up before normal reminders return.
   var NOTICE_MS = 15000;
+  function readPointerMonitoringDisabled() {
+    try {
+      var settings = JSON.parse(localStorage.getItem('wuwatappo-settings') || '{}');
+      return settings.disablePointerMonitoring === true;
+    } catch (e) { return false; }
+  }
+
+  var unsupportedChestButtons = new WeakSet();
+
+  // In this official 1.0.5 bundle, Pc's first ref read is the pointer gate.
+  // Override that read only inside the real button's Vue handler. Writing the
+  // ref or emitting a settings event would also affect native interaction.
+  function pointerPausedChestClick(btn) {
+    var bundle = 'http://tauri.localhost/assets/index-BGIVWra7.js';
+    if (unsupportedChestButtons.has(btn) || typeof performance === 'undefined' ||
+        !performance.getEntriesByName(bundle).length) return false;
+    var root = document.querySelector('#app');
+    var state = root?.__vue_app__?.config?.globalProperties?.$pinia?.state;
+    var proto = state?.__v_isRef && Object.getPrototypeOf(state);
+    var ref = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+    var key = Object.getOwnPropertySymbols(btn).find(function (symbol) {
+      return symbol.description === '_vei';
+    });
+    var handler = btn[key]?.onClick;
+    var callback = handler && Object.getOwnPropertyDescriptor(handler, 'value');
+    if (!ref?.configurable || typeof ref.get !== 'function' || !callback?.writable ||
+        typeof callback.value !== 'function') return false;
+
+    var reachedGate = false;
+    handler.value = function () {
+      Object.defineProperty(proto, 'value', { ...ref, get: function () {
+        Object.defineProperty(proto, 'value', ref);
+        var value = ref.get.call(this);
+        var caller = String(new Error().stack || '').split('\n')[2]?.trim() || '';
+        reachedGate = caller.startsWith('at Pc (' + bundle + ':') && typeof value === 'boolean';
+        return reachedGate ? false : value;
+      }});
+      try { return callback.value.apply(this, arguments); }
+      finally { Object.defineProperty(proto, 'value', ref); }
+    };
+    try { btn.click(); }
+    finally { handler.value = callback.value; }
+    if (!reachedGate) unsupportedChestButtons.add(btn);
+    return reachedGate;
+  }
 
   // Record why a chest that is already due is not being clicked. The identity
   // is the slot plus its timestamp, so a stall is one line per chest and the
@@ -222,8 +267,6 @@
     // instead of firing again on the next verify interval.
     if (now - slot.lastClickAt < LOCK_MS) { clearBlock(); return; }
 
-    clearBlock();
-
     var rec = {
       t: s.now,
       iso: new Date(s.now).toISOString(),
@@ -244,16 +287,24 @@
       attempt: slot.attempts + 1
     };
 
-    slot.lastClickAt = now;
-    slot.attempts += 1;
     try {
-      btn.click();
+      if (readPointerMonitoringDisabled()) {
+        if (!pointerPausedChestClick(btn)) {
+          setBlock(target.name, 'pointer-chest-unsupported', target.ts, balance);
+          return;
+        }
+      } else {
+        btn.click();
+      }
       rec.ok = true;
     } catch (e) {
       rec.ok = false;
       rec.err = String(e);
       note(e);
     }
+    clearBlock();
+    slot.lastClickAt = now;
+    slot.attempts += 1;
 
     A.clicks.push(rec);
     if (A.clicks.length > 50) A.clicks.shift();

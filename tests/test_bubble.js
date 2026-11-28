@@ -347,6 +347,61 @@ test('paused auto open reports its own reason', () => {
   assert.equal(f.a.block, null);
 });
 
+test('auto open reaches the native chest handler while pointer monitoring stays disabled', () => {
+  const f = nativeChests();
+  const bundle = 'http://tauri.localhost/assets/index-BGIVWra7.js';
+  class Ref {
+    constructor(value) { this.current = value; this.__v_isRef = true; }
+    get value() { return this.current; }
+    set value(value) { this.current = value; }
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(Ref.prototype, 'value');
+  const settings = JSON.stringify({ disablePointerMonitoring: true });
+  const query = f.context.document.querySelector;
+  const root = query('#app');
+  root.__vue_app__.config.globalProperties.$pinia.state = new Ref({});
+  f.context.document.querySelector = selector => selector === '#app' ? root : query(selector);
+  f.context.localStorage = { getItem: () => settings };
+  f.context.performance = { getEntriesByName: () => [] };
+  const gate = new Ref(true);
+  const busy = new Ref(true);
+  const opened = [];
+  const Pc = vm.runInNewContext(
+    '(function Pc(slot) { if (gate.value) return; if (!busy.value) opened.push(slot); })',
+    { gate, busy, opened }, { filename: bundle });
+  const original = () => Pc('right');
+  const handler = () => handler.value();
+  handler.value = original;
+  const key = '.reward-anchor--right .reward-btn';
+  const button = f.button(handler);
+  button[Symbol('_vei')] = { onClick: handler };
+  f.nodes.set(key, button);
+  let balance = 3000;
+  f.a.cfg.min_balance = 1000;
+  f.a.snapshot = () => ({ now: Date.now(), left: 0, right: 10, bal: balance });
+  f.a.tick();
+  assert.equal(f.a.block.reason, 'pointer-chest-unsupported');
+  assert.equal(f.a.slots.right.attempts, 0);
+  f.context.performance.getEntriesByName = name => name === bundle ? [{}] : [];
+  balance = 0;
+  f.a.tick();
+  assert.equal(f.a.block.reason, 'low-balance');
+  balance = 3000;
+  f.a.tick();
+  assert.deepEqual(opened, [], 'native busy check is still honored');
+  busy.value = false;
+  f.a.slots.right.lastClickAt = 0;
+  f.a.tick();
+  assert.equal(f.a.block, null);
+  assert.deepEqual(opened, ['right']);
+  assert.equal(gate.value, true);
+  assert.equal(f.context.localStorage.getItem('wuwatappo-settings'), settings);
+  assert.equal(handler.value, original);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(Ref.prototype, 'value'), descriptor);
+  button.click();
+  assert.deepEqual(opened, ['right'], 'ordinary clicks still respect the original gate');
+});
+
 test('animation switch retains the bubble and toggles animation in place', () => {
   const f = fixture();
   const host = f.elements.get('wut-alert-host');
