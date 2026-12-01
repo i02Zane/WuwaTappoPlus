@@ -223,7 +223,7 @@ def restore_native_emote_limit(cfg, report):
         report("warning", "无法确认官方表情概率恢复：%s" % exc)
     else:
         if restored:
-            report("completed", "官方表情概率已恢复为 50%。")
+            report("completed", "官方表情概率已恢复为卸载后兼容值。")
     finally:
         session.close()
 

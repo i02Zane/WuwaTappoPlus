@@ -2,10 +2,12 @@
   // event and input handler accept the full percentage. Keep only the extra
   // range here, so the native settings are still valid without Plus.
   var extendedEmoteKey = 'wut-plus-native-emote-probability';
-  function readExtendedEmote() {
+  function readEmoteProbability() {
     try {
-      var value = Number(localStorage.getItem(extendedEmoteKey));
-      return Number.isInteger(value) && value > 50 && value <= 100 ? value : null;
+      var stored = localStorage.getItem(extendedEmoteKey);
+      if (stored === null) return null;
+      var value = Number(stored);
+      return Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
     } catch (e) { return null; }
   }
 
@@ -23,18 +25,24 @@
     });
   }
 
+  function persistNativeEmoteValue(native, value) {
+    if (native.load().randomEmoteProbability === value) return;
+    native.persist({ randomEmoteProbability: value });
+    if (native.load().randomEmoteProbability !== value) throw new Error('native emote probability save not confirmed');
+  }
+
   function persistNativeEmoteLimit(native) {
-    if (native.load().randomEmoteProbability === 50) return;
-    native.persist({ randomEmoteProbability: 50 });
-    if (native.load().randomEmoteProbability !== 50) throw new Error('native emote probability save not confirmed');
+    persistNativeEmoteValue(native, 50);
   }
 
   async function restoreNativeEmoteLimit(loadNative) {
-    if (readExtendedEmote() === null) return false;
+    var selected = readEmoteProbability();
+    if (selected === null) return false;
     var native = await loadNative();
-    if (readExtendedEmote() === null) return false;
+    selected = readEmoteProbability();
+    if (selected === null) return false;
     if (!native) throw new Error('native emote settings unavailable');
-    persistNativeEmoteLimit(native);
+    persistNativeEmoteValue(native, Math.min(selected, 50));
     localStorage.removeItem(extendedEmoteKey);
     return true;
   }
@@ -67,14 +75,24 @@
           // uninstall while the desktop pet is closed.
           persistNativeEmoteLimit(native);
           localStorage.setItem(extendedEmoteKey, String(value));
-        } else localStorage.removeItem(extendedEmoteKey);
-      } catch (e) { value = Math.min(value, 50); input.value = String(value); }
+        } else {
+          native.persist({ randomEmoteProbability: value });
+          if (native.load().randomEmoteProbability !== value) {
+            throw new Error('native emote probability save not confirmed');
+          }
+          localStorage.setItem(extendedEmoteKey, String(value));
+        }
+      } catch (e) {
+        value = native.load().randomEmoteProbability;
+        input.value = String(value);
+        draw(value, 100);
+        return;
+      }
+      event.stopImmediatePropagation();
       if (value > 50) {
-        event.stopImmediatePropagation();
         draw(value, 100);
       } else {
-        // The official Vue listener persists and broadcasts values through 50.
-        Promise.resolve().then(sync);
+        draw(value, 100);
       }
     }
 
@@ -107,7 +125,7 @@
         label = valueLabel;
         input.addEventListener('input', change, true);
       }
-      var extension = readExtendedEmote();
+      var extension = readEmoteProbability();
       draw(extension === null ? native.load().randomEmoteProbability : extension, 100);
     }
 
@@ -121,13 +139,13 @@
     var disposed = false;
 
     function sync() {
-      var value = readExtendedEmote();
+      var value = readEmoteProbability();
       if (value === null) applied = null;
       if (disposed || value === null || value === applied || pending) return;
       pending = true;
       (native ? Promise.resolve(native) : loadNative()).then(function (api) {
-        if (disposed || !api || readExtendedEmote() !== value) return;
-        persistNativeEmoteLimit(api);
+        if (disposed || !api || readEmoteProbability() !== value) return;
+        persistNativeEmoteValue(api, Math.min(value, 50));
         native = api;
         return api.emit(value).then(function () { if (!disposed) applied = value; });
       }).catch(function () {}).finally(function () { pending = false; });

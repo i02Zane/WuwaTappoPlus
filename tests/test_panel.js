@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-test('the official emote slider sends 100, survives remount and hands values through 50 back to Vue', async () => {
+test('one stored emote value drives the native slider and full-range probability event', async () => {
   const storage = new Map();
   const sent = [];
   const listeners = new Map();
@@ -57,9 +57,15 @@ test('the official emote slider sends 100, survives remount and hands values thr
   await settle();
   assert.equal(current.input.max, '100');
   assert.equal(current.input.style.getPropertyValue('--range-progress'), '23%');
+  current.change(17);
+  await settle();
+  assert.deepEqual(sent, [17]);
+  assert.equal(nativeValue, 17);
+  assert.equal(storage.get('wut-plus-native-emote-probability'), '17');
+  assert.equal(current.label.textContent, '17%');
   current.change(100);
   await settle();
-  assert.deepEqual(sent, [100]);
+  assert.deepEqual(sent, [17, 100]);
   assert.equal(nativeValue, 50);
   assert.equal(current.label.textContent, '100%');
 
@@ -69,22 +75,23 @@ test('the official emote slider sends 100, survives remount and hands values thr
   assert.equal(old.input.max, '50');
   assert.equal(old.input.input, undefined);
   assert.equal(current.input.value, '100');
-  current.change(50);
+  current.change(23);
   await settle();
-  assert.deepEqual(sent, [100, 50]);
-  assert.equal(storage.size, 0);
-  assert.equal(current.input.getAttribute('aria-valuetext'), '50%');
+  assert.deepEqual(sent, [17, 100, 23]);
+  assert.equal(nativeValue, 23);
+  assert.equal(storage.get('wut-plus-native-emote-probability'), '23');
+  assert.equal(current.input.getAttribute('aria-valuetext'), '23%');
   current.change(100);
   await settle();
-  assert.deepEqual(sent, [100, 50, 100]);
+  assert.deepEqual(sent, [17, 100, 23, 100]);
   main.dispose();
   const restarted = vm.runInNewContext(source + '\ncreateNativeEmoteSync(loadNative)', context);
   restarted.sync();
   await settle();
-  assert.deepEqual(sent, [100, 50, 100, 50, 100]);
+  assert.deepEqual(sent, [17, 100, 23, 100, 50, 100]);
   restarted.dispose();
   panel.dispose();
-  assert.deepEqual(sent, [100, 50, 100, 50, 100, 50]);
+  assert.deepEqual(sent, [17, 100, 23, 100, 50, 100, 50]);
   assert.equal(current.input.max, '50');
   assert.equal(current.input.value, '50');
   assert.equal(listeners.size, 0);
@@ -96,6 +103,7 @@ test('uninstall restores the official emote limit before removing the extension'
   let nativeValue = 23;
   let saves = 0;
   let allowSave = false;
+  let expectedStored = '100';
   const source = readFileSync(join(__dirname, '../src/wuwa_tappo_plus/scripts/random-emote-range.js'), 'utf8');
   const restore = vm.runInNewContext(source + '\nrestoreNativeEmoteLimit', {
     localStorage: {
@@ -107,7 +115,7 @@ test('uninstall restores the official emote limit before removing the extension'
     load: () => ({ randomEmoteProbability: nativeValue }),
     persist(patch) {
       saves++;
-      assert.equal(storage.get(key), '100');
+      assert.equal(storage.get(key), expectedStored);
       if (allowSave) nativeValue = patch.randomEmoteProbability;
     }
   });
@@ -122,7 +130,12 @@ test('uninstall restores the official emote limit before removing the extension'
   assert.equal(nativeValue, 50);
   assert.equal(storage.has(key), false);
   assert.equal(await restore(loadNative), false);
-  assert.equal(saves, 2);
+  expectedStored = '23';
+  storage.set(key, '23');
+  assert.equal(await restore(loadNative), true);
+  assert.equal(nativeValue, 23);
+  assert.equal(storage.has(key), false);
+  assert.equal(saves, 3);
 });
 
 function fixture(preferences = {}) {
