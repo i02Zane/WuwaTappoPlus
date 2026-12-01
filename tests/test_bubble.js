@@ -45,6 +45,7 @@ function fixture() {
   const originalPost = data => posts.push(JSON.parse(data));
   const window = {
     innerWidth: 1000, innerHeight: 800, fetch: originalFetch,
+    addEventListener() {}, removeEventListener() {},
     ipc: { postMessage: originalPost },
     dispatchEvent() {
       window.fetch('http://ipc.localhost/set_main_hit_region', {
@@ -347,59 +348,108 @@ test('paused auto open reports its own reason', () => {
   assert.equal(f.a.block, null);
 });
 
-test('auto open reaches the native chest handler while pointer monitoring stays disabled', () => {
+function pointerPausedChest() {
   const f = nativeChests();
-  const bundle = 'http://tauri.localhost/assets/index-BGIVWra7.js';
-  class Ref {
-    constructor(value) { this.current = value; this.__v_isRef = true; }
-    get value() { return this.current; }
-    set value(value) { this.current = value; }
-  }
-  const descriptor = Object.getOwnPropertyDescriptor(Ref.prototype, 'value');
-  const settings = JSON.stringify({ disablePointerMonitoring: true });
-  const query = f.context.document.querySelector;
-  const root = query('#app');
-  root.__vue_app__.config.globalProperties.$pinia.state = new Ref({});
-  f.context.document.querySelector = selector => selector === '#app' ? root : query(selector);
-  f.context.localStorage = { getItem: () => settings };
-  f.context.performance = { getEntriesByName: () => [] };
-  const gate = new Ref(true);
-  const busy = new Ref(true);
-  const opened = [];
-  const Pc = vm.runInNewContext(
-    '(function Pc(slot) { if (gate.value) return; if (!busy.value) opened.push(slot); })',
-    { gate, busy, opened }, { filename: bundle });
-  const original = () => Pc('right');
-  const handler = () => handler.value();
-  handler.value = original;
+  const state = { disabled: true, saved: true, balance: 3000, rejectNext: false };
+  const actions = [];
+  f.context.localStorage = { getItem: () => JSON.stringify({ disablePointerMonitoring: state.saved }) };
+  f.window.__TAURI_INTERNALS__ = {
+    metadata: { currentWebview: { label: 'main' } },
+    async invoke(cmd, args) {
+      assert.equal(cmd, 'plugin:event|emit_to');
+      assert.equal(args.target.kind, 'WebviewWindow');
+      assert.equal(args.target.label, 'main');
+      assert.equal(args.event, 'cat-settings-pointer-monitoring');
+      const disabled = args.payload.enabled;
+      if (state.defer) await state.defer(disabled);
+      actions.push(disabled);
+      if (state.rejectNext) { state.rejectNext = false; throw new Error('bridge failed'); }
+      state.disabled = disabled;
+    }
+  };
   const key = '.reward-anchor--right .reward-btn';
-  const button = f.button(handler);
-  button[Symbol('_vei')] = { onClick: handler };
+  const button = f.button(() => { if (!state.disabled) actions.push('right'); });
   f.nodes.set(key, button);
-  let balance = 3000;
   f.a.cfg.min_balance = 1000;
-  f.a.snapshot = () => ({ now: Date.now(), left: 0, right: 10, bal: balance });
-  f.a.tick();
-  assert.equal(f.a.block.reason, 'pointer-chest-unsupported');
-  assert.equal(f.a.slots.right.attempts, 0);
-  f.context.performance.getEntriesByName = name => name === bundle ? [{}] : [];
-  balance = 0;
+  f.a.snapshot = () => ({ now: Date.now(), left: 0, right: 10, bal: state.balance });
+  return { ...f, state, actions, button, key };
+}
+
+test('a ready chest uses a single scoped enable and restores the saved pointer preference', async () => {
+  const f = pointerPausedChest();
+  f.state.balance = 0;
   f.a.tick();
   assert.equal(f.a.block.reason, 'low-balance');
-  balance = 3000;
+  assert.deepEqual(f.actions, []);
+  f.state.balance = 3000;
   f.a.tick();
-  assert.deepEqual(opened, [], 'native busy check is still honored');
-  busy.value = false;
-  f.a.slots.right.lastClickAt = 0;
   f.a.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.actions, [false, 'right', true]);
   assert.equal(f.a.block, null);
-  assert.deepEqual(opened, ['right']);
-  assert.equal(gate.value, true);
-  assert.equal(f.context.localStorage.getItem('wuwatappo-settings'), settings);
-  assert.equal(handler.value, original);
-  assert.deepEqual(Object.getOwnPropertyDescriptor(Ref.prototype, 'value'), descriptor);
-  button.click();
-  assert.deepEqual(opened, ['right'], 'ordinary clicks still respect the original gate');
+  assert.equal(f.a.slots.right.attempts, 1);
+  assert.equal(f.state.saved, true);
+  f.button.click();
+  assert.deepEqual(f.actions, [false, 'right', true]);
+});
+
+test('an event failure restores pointer monitoring without spending a chest attempt', async () => {
+  const f = pointerPausedChest();
+  f.state.rejectNext = true;
+  f.a.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.actions, [false, true]);
+  assert.equal(f.a.block.reason, 'pointer-chest-unsupported');
+  assert.equal(f.a.slots.right.attempts, 0);
+});
+
+test('a replaced button or uninstalled script aborts a pending chest click and still restores monitoring', async () => {
+  for (const change of [f => f.nodes.delete(f.key), f => f.a.uninstall()]) {
+    const f = pointerPausedChest();
+    let resume;
+    f.state.defer = disabled => disabled ? undefined : new Promise(resolve => { resume = resolve; });
+    f.a.tick();
+    change(f);
+    resume();
+    await new Promise(setImmediate);
+    assert.deepEqual(f.actions, [false, true]);
+    assert.equal(f.a.slots.right.attempts, 0);
+  }
+});
+
+test('a failed restore blocks further chests and is retried on the existing loop', async () => {
+  const f = pointerPausedChest();
+  let now = Date.now();
+  f.context.Date = class extends Date { static now() { return now; } };
+  f.state.defer = disabled => { if (disabled) throw new Error('restore failed'); };
+  f.a.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.actions, [false, 'right']);
+  assert.equal(f.state.disabled, false);
+  f.state.defer = null;
+  now += 1001;
+  f.a.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.actions, [false, 'right', true]);
+  assert.equal(f.state.disabled, true);
+});
+
+test('a chest click exception still restores monitoring', async () => {
+  const f = pointerPausedChest();
+  f.button.click = () => { throw new Error('chest click failed'); };
+  f.a.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.actions, [false, true]);
+  assert.equal(f.a.clicks[0].ok, false);
+});
+
+test('restoration follows a preference change made during the chest click', async () => {
+  const f = pointerPausedChest();
+  f.button.click = () => { f.state.saved = false; };
+  f.a.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.actions, [false, false]);
+  assert.equal(f.state.disabled, false);
 });
 
 test('animation switch retains the bubble and toggles animation in place', () => {
@@ -978,115 +1028,6 @@ test('balance reminder toggle hides only balance content and restores it', () =>
   assert.equal(f.a.alert, 2);
   assert.equal(f.elements.get('wut-alert-host').spans['.wut-main'].textContent, '不够开宝箱了');
 });
-
-function emoteFixture() {
-  const f = clickPauseFixture();
-  const selected = [];
-  const menu = { type: { __name: 'EmotionMenu' }, props: {
-    emoteItems: Array.from({ length: 5 }, (_, i) => ({ id: 100 + i, name: `emote${i}.png` })),
-    assetUrl: name => `https://example.invalid/${name}`
-  }, emit(event, item) { selected.push({ event, ...item }); } };
-  const query = f.context.document.querySelector;
-  f.context.document.querySelector = selector => {
-    const found = query(selector);
-    return selector === '#app' ? { ...found, _vnode: { component: {
-      type: { __name: 'App' }, subTree: { children: [{ component: menu }] }
-    } } } : found;
-  };
-  return { ...f, selected, menu };
-}
-
-test('auto emotes are opt-in and single native taps select exactly one equipped emote', () => {
-  const f = emoteFixture();
-  f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 0);
-  f.a.configure({ auto_emote: true });
-  for (let i = 0; i < 5; i++) {
-    f.context.Math = Object.create(Math); f.context.Math.random = () => (i + .1) / 5;
-    f.current.incrementLocalClickCount();
-    assert.equal(f.selected[i].id, 100 + i);
-    assert.equal(f.selected[i].src, `https://example.invalid/emote/emote${i}.png`);
-    assert.equal(f.selected[i].event, 'select');
-  }
-  assert.equal(f.selected.length, 5); assert.equal(f.current.localClickCount, 16);
-  f.current.addLocalClickCount(50); f.current.setLocalClickCount(200); f.current.spendClickCount(5);
-  assert.equal(f.selected.length, 5); assert.equal(f.a.clickPause.counting, false);
-});
-
-test('auto emotes coexist with pause mode and restore native actions after toggles and uninstall', () => {
-  const f = emoteFixture(); const original = f.current.incrementLocalClickCount;
-  f.a.configure({ auto_emote: true, pause_clicks: true });
-  f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 1); assert.equal(f.current.localClickCount, 10);
-  f.a.configure({ auto_emote: true, pause_clicks: false });
-  f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 2); assert.equal(f.current.localClickCount, 11);
-  f.a.configure({ auto_emote: false, pause_clicks: true });
-  f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 2); assert.equal(f.current.localClickCount, 11);
-  f.a.configure({ auto_emote: false, pause_clicks: false });
-  assert.equal(f.current.incrementLocalClickCount, original);
-  f.a.configure({ auto_emote: true }); f.a.uninstall();
-  assert.equal(f.current.incrementLocalClickCount, original);
-  f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 2);
-});
-
-test('missing, unmounted or changed emote components never interrupt native counting', () => {
-  const f = emoteFixture(); f.a.configure({ auto_emote: true });
-  f.menu.props.emoteItems = []; f.current.incrementLocalClickCount();
-  f.menu.props.emoteItems = [{ id: 12, name: 'new.png' }]; f.menu.isUnmounted = true;
-  f.current.incrementLocalClickCount(); f.menu.isUnmounted = false;
-  f.menu.props.assetUrl = () => { throw new Error('native component changed'); };
-  assert.doesNotThrow(() => f.current.incrementLocalClickCount());
-  assert.equal(f.current.localClickCount, 13); assert.equal(f.selected.length, 0);
-  f.menu.props.assetUrl = name => name;
-  f.current.incrementLocalClickCount(); assert.equal(f.selected[0].id, 12);
-});
-
-test('auto emotes cap bursts at 20 per rolling second without suppressing taps or queueing sends', () => {
-  const f = emoteFixture(); let now = 0;
-  f.context.performance = { now: () => now }; f.a.configure({ auto_emote: true });
-  for (let i = 0; i < 100; i++) f.current.incrementLocalClickCount();
-  assert.equal(f.selected.length, 20); assert.equal(f.current.localClickCount, 110);
-  assert.equal(f.a.autoEmote.limited, 80);
-  now = 999; f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 20);
-  now = 1000; f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 21);
-  assert.equal(f.timers.filter(t => t.ms === 1000).length, 0);
-});
-
-test('rolling emote budget expires each timestamp independently across second boundaries', () => {
-  const f = emoteFixture(); let now = 0;
-  f.context.performance = { now: () => now }; f.a.configure({ auto_emote: true });
-  for (let i = 0; i < 10; i++) f.current.incrementLocalClickCount();
-  now = 900; for (let i = 0; i < 10; i++) f.current.incrementLocalClickCount();
-  now = 1000; for (let i = 0; i < 20; i++) f.current.incrementLocalClickCount();
-  assert.equal(f.selected.length, 30);
-  now = 1899; f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 30);
-  now = 1900; for (let i = 0; i < 20; i++) f.current.incrementLocalClickCount();
-  assert.equal(f.selected.length, 40);
-});
-
-test('auto emote toggles and pause mode changes do not reset the shared send budget', () => {
-  const f = emoteFixture(); f.context.performance = { now: () => 50 };
-  f.a.configure({ auto_emote: true });
-  for (let i = 0; i < 20; i++) f.current.incrementLocalClickCount();
-  f.a.configure({ auto_emote: false }); f.a.configure({ auto_emote: true, pause_clicks: true });
-  f.current.incrementLocalClickCount(); assert.equal(f.selected.length, 20);
-  assert.equal(f.current.localClickCount, 30); assert.equal(f.a.autoEmote.limited, 1);
-});
-
-
-test('auto emote rate setting changes the rolling budget', () => {
-  const f = emoteFixture(); let now = 0;
-  f.context.performance = { now: () => now };
-  f.a.configure({ auto_emote: true, auto_emote_rate: 5 });
-  for (let i = 0; i < 10; i++) f.current.incrementLocalClickCount();
-  assert.equal(f.selected.length, 5);
-  assert.equal(f.a.autoEmote.limited, 5);
-  f.a.configure({ auto_emote: true, auto_emote_rate: 1 });
-  f.current.incrementLocalClickCount();
-  assert.equal(f.selected.length, 5);
-  now = 1000;
-  f.current.incrementLocalClickCount();
-  assert.equal(f.selected.length, 6);
-});
-
 
 test('hello boss mode mirrors only room pets left of the user and keeps names intact', () => {
   const f = fixture();

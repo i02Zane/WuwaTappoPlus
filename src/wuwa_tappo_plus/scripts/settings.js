@@ -10,8 +10,8 @@
     exportPath: null, exportError: false, accessories: {},
     _test: {},
     preferences: { auto_open: true, balance_reminder: true, bubble: true, animation: true,
-                   auto_emote: false, pause_clicks: false,
-                   game_mode_plus: true, game_mode_opacity: 30, auto_emote_rate: 20,
+                   pause_clicks: false,
+                   game_mode_plus: true, game_mode_opacity: 30,
                    game_mode_apps: [] }
   };
   var serial = 0;
@@ -96,7 +96,6 @@
   var renderAppsDialog = apps.render;
   var definitions = [
     ['auto_open', '自动开箱', '宝箱到期且余额充足时自动开启，关闭后仍显示倒计时。'],
-    ['auto_emote', '自动发表情', '桌宠会跟随敲击自动发送一个已装备的表情；频率可在下方调整。'],
     ['game_mode_plus', '自动游戏模式·Plus', '开启后由 Plus 接管自动进入游戏模式：全屏游戏、窗口化/无边框全屏，以及下面白名单里的程序都会生效；官方全屏开关会暂时关闭，关闭本项后恢复官方设置；手动退出后，本次期间不再自动进入。'],
     ['balance_reminder', '余额提醒', '余额不足时提醒，并显示宝箱倒计时；不影响其他气泡。'],
     ['bubble', '气泡显示', '显示 Plus 气泡，包括余额提醒和小黑屋模式文字。'],
@@ -275,75 +274,11 @@
       row.appendChild(label);
       row.appendChild(content);
       host.appendChild(row);
-      if (definition[0] === 'auto_emote') appendEmoteRateRow();
       if (definition[0] === 'game_mode_plus') {
         appendGameModeOpacityRow();
         appendGameModeAppsRow();
       }
     });
-    function appendEmoteRateRow() {
-      var emoteRow = document.createElement('div');
-      emoteRow.className = 'setting-item';
-      var emoteLabel = document.createElement('div');
-      emoteLabel.className = 'setting-label';
-      var emoteName = document.createElement('div');
-      emoteName.className = 'setting-title';
-      emoteName.id = 'wut-setting-auto-emote-rate';
-      emoteName.textContent = '自动发表情频率';
-      var emoteDesc = document.createElement('div');
-      emoteDesc.className = 'setting-sub';
-      emoteDesc.textContent = '自动发表情功能每秒发送表情个数的上限，范围1-20。';
-      emoteLabel.appendChild(emoteName);
-      emoteLabel.appendChild(emoteDesc);
-      var emoteContent = document.createElement('div');
-      emoteContent.className = 'setting-content';
-      var emoteRange = document.createElement('input');
-      emoteRange.type = 'range';
-      emoteRange.min = '1';
-      emoteRange.max = '20';
-      emoteRange.step = '1';
-      emoteRange.className = 'setting-range';
-      emoteRange.dataset.preference = 'auto_emote_rate';
-      emoteRange.setAttribute('aria-labelledby', emoteName.id);
-      var initialRate = Number(S.preferences.auto_emote_rate);
-      if (!isFinite(initialRate)) initialRate = 20;
-      initialRate = Math.max(1, Math.min(20, Math.round(initialRate)));
-      emoteRange.value = String(initialRate);
-      emoteRange.style.setProperty('--range-progress', ((initialRate - 1) / 19 * 100) + '%');
-      var emoteValue = document.createElement('span');
-      emoteValue.className = 'setting-value setting-value-rate';
-      emoteValue.textContent = initialRate + ' 次/秒';
-      function showEmoteRate() {
-        var value = Number(emoteRange.value);
-        emoteRange.style.setProperty('--range-progress', ((value - 1) / 19 * 100) + '%');
-        emoteValue.textContent = value + ' 次/秒';
-      }
-      emoteRange.addEventListener('pointerdown', function () {
-        emoteRange.dataset.initialized = '1';
-        emoteRange.dataset.editing = 'true';
-      });
-      emoteRange.addEventListener('input', function () {
-        emoteRange.dataset.initialized = '1';
-        emoteRange.dataset.editing = 'true';
-        showEmoteRate();
-      });
-      emoteRange.addEventListener('change', function () {
-        emoteRange.dataset.editing = 'false';
-        if (Date.now() - S.beat > 5000) { render(); return; }
-        queueRequest({ key: 'auto_emote_rate',
-                          value: Number(emoteRange.value) });
-        render();
-      });
-      emoteRange.addEventListener('blur', function () {
-        emoteRange.dataset.editing = 'false';
-        render();
-      });
-      emoteContent.appendChild(emoteRange);
-      emoteContent.appendChild(emoteValue);
-      emoteRow.appendChild(emoteLabel);
-      emoteRow.appendChild(emoteContent);
-      host.appendChild(emoteRow);
-    }
     function appendGameModeOpacityRow() {
       var gameRow = document.createElement('div');
       gameRow.className = 'setting-item';
@@ -595,7 +530,7 @@
           input.style.setProperty('--range-progress', progress + '%');
           var valueNode = input.parentElement && input.parentElement.querySelector('.setting-value');
           if (valueNode) {
-            valueNode.textContent = key === 'auto_emote_rate' ? initial + ' 次/秒' : initial + '%';
+            valueNode.textContent = initial + '%';
           }
           input.dataset.initialized = '1';
         }
@@ -666,16 +601,19 @@
     },
     save: queueRequest
   });
-  var observer = new MutationObserver(mount);
+  var nativeEmoteSlider = createNativeEmoteSlider(loadNativeEmoteSettings);
+  function mountSettings() { mount(); nativeEmoteSlider.sync(); }
+  var observer = new MutationObserver(mountSettings);
   observer.observe(document.body, { childList: true, subtree: true });
-  var timer = setInterval(function () { mount(); render(); }, 1000);
+  var timer = setInterval(function () { mountSettings(); render(); }, 1000);
   S.uninstall = function () {
+    nativeEmoteSlider.dispose();
     atlasView.dispose();
     apps.close();
     observer.disconnect(); clearInterval(timer);
     disposePanel();
     delete window.__WUT_SETTINGS__;
   };
-  mount();
+  mountSettings();
   return 'installed';
 })()

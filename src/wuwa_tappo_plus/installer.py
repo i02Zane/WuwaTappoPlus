@@ -106,6 +106,13 @@ def start(setup_source=None, *, restart_app=False):
     installation.record_installation(setup_source=setup_source)
 
 
+def prepare_uninstall():
+    _stop()
+    if win.processes():
+        lifecycle.restore_native_emote_limit(lifecycle.read_config_hints(),
+                                            lambda _status, message: write_line(message))
+
+
 def remove_system():
     if not win.is_admin():
         raise OSError("清理系统配置需要管理员权限。")
@@ -133,7 +140,7 @@ def resume(*, restart_app=False):
 
 def main(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("prepare", "configure", "start", "stop",
+    parser.add_argument("action", choices=("prepare", "configure", "start", "prepare-uninstall",
                                           "remove-system", "detach", "purge", "resume"))
     parser.add_argument("--user")
     parser.add_argument("--setup-source")
@@ -151,7 +158,7 @@ def main(argv):
         elif args.action == "resume":
             resume(restart_app=args.restart_app)
         else:
-            actions = {"stop": _stop,
+            actions = {"prepare-uninstall": prepare_uninstall,
                        "remove-system": remove_system, "detach": detach,
                        "purge": lifecycle.purge_data}
             actions[args.action]()

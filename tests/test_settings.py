@@ -26,8 +26,6 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(Config({}).preferences,
                          {"auto_open": True, "balance_reminder": True, "bubble": True, "animation": True,
                           "hello_boss": False, "pause_clicks": False,
-                          "auto_emote": False,
-                          "auto_emote_rate": 20,
                           "game_mode_plus": True, "game_mode_opacity": 30,
                           "game_mode_apps": []})
 
@@ -39,16 +37,6 @@ class PreferenceTests(unittest.TestCase):
         self.assertTrue(saved.preferences["hello_boss"])
         self.assertIs(tomllib.loads(self.path.read_text(encoding="utf-8"))["rooms"]["hello_boss"], True)
         self.assertFalse(save_preferences({"hello_boss": False}, self.path).hello_boss)
-
-    def test_auto_emote_rate_is_saved_as_a_bounded_rate(self):
-        saved = save_preferences({"auto_emote_rate": 0}, self.path)
-        self.assertEqual(saved.auto_emote_rate, 1)
-        self.assertEqual(saved.inject_cfg["auto_emote_rate"], 1)
-        self.assertIn("auto_emote_rate = 1", self.path.read_text(encoding="utf-8"))
-        saved = save_preferences({"auto_emote_rate": 21}, self.path)
-        self.assertEqual(saved.auto_emote_rate, 20)
-        with self.assertRaises(ValueError):
-            save_preferences({"auto_emote_rate": "5"}, self.path)
 
     def test_game_mode_plus_switch_is_saved(self):
         saved = save_preferences({"game_mode_plus": False}, self.path)
@@ -103,14 +91,19 @@ class PreferenceTests(unittest.TestCase):
         self.assertIs(tomllib.loads(self.path.read_text(encoding="utf-8"))["clicks"]["pause"], True)
         self.assertFalse(save_preferences({"pause_clicks": False}, self.path).pause_clicks)
 
-    def test_auto_emote_is_opt_in_persisted_and_reaches_injection(self):
-        self.assertFalse(Config({}).auto_emote)
-        saved = save_preferences({"auto_emote": True}, self.path)
-        self.assertTrue(saved.auto_emote)
-        self.assertTrue(saved.inject_cfg["auto_emote"])
-        self.assertTrue(saved.preferences["auto_emote"])
-        self.assertTrue(tomllib.loads(self.path.read_text(encoding="utf-8"))["clicks"]["auto_emote"])
-        self.assertFalse(save_preferences({"auto_emote": False}, self.path).auto_emote)
+    def test_retired_plus_emote_settings_are_removed_from_existing_config(self):
+        source = DEFAULT_TOML.replace("pause = false\n", "pause = true\n"
+                                     "# Send equipped emotes\nauto_emote = true\n"
+                                     "# Emote rate\nauto_emote_rate = 5\n")
+        self.path.write_text(source, encoding="utf-8")
+        sync_config(self.path)
+        source = self.path.read_text(encoding="utf-8")
+        self.assertEqual(tomllib.loads(source)["clicks"], {"pause": True})
+        self.assertNotIn("# Send equipped emotes", source)
+        self.assertNotIn("# Emote rate", source)
+        for key, value in (("auto_emote", True), ("auto_emote_rate", 5)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                save_preferences({key: value}, self.path)
 
     def test_save_keeps_other_values_and_comments(self):
         source = "# keep this\n[app]\nexe = 'D:\\Pets\\WuwaTappo.exe'\nport = 9223\n"

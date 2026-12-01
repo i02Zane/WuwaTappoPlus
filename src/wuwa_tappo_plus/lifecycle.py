@@ -14,6 +14,7 @@ from . import accessories, cdp, daemon_control, installation, win
 from .config import CONFIG_PATH, Config
 from .operations import Progress
 from .paths import DATA_DIR
+from .script_source import read_script
 
 
 FIRST_DEBUG_PORT = 9222
@@ -203,6 +204,30 @@ def install(cfg, callback=None):
     return progress.result
 
 
+def restore_native_emote_limit(cfg, report):
+    """Restore the official setting while the running WebView is reachable."""
+    pet_url = "http://tauri.localhost/#/"
+    session = cdp.Session(cfg.port, timeout=3)
+    try:
+        target = next((page for page in cdp.list_targets(cfg.port, timeout=3)
+                       if page.get("url") == pet_url and page.get("webSocketDebuggerUrl")), None)
+        if target is None:
+            raise cdp.CDPError("未找到桌宠主页面")
+        session.connect_target(target)
+        source = read_script("random-emote-range.js")
+        restored = session.js("(async function () {\n"
+                              "if (location.href !== " + json.dumps(pet_url) + ") "
+                              "throw new Error('desktop pet page changed');\n"
+                              + source + "\nreturn restoreNativeEmoteLimit(loadNativeEmoteSettings);\n})()")
+    except (cdp.CDPError, OSError, ValueError) as exc:
+        report("warning", "无法确认官方表情概率恢复：%s" % exc)
+    else:
+        if restored:
+            report("completed", "官方表情概率已恢复为 50%。")
+    finally:
+        session.close()
+
+
 def uninstall(purge=False, callback=None, *, remove_program=True, manage_autostart=True,
               restart_app=True):
     """Remove owned setup before touching personal data or program files."""
@@ -213,6 +238,10 @@ def uninstall(purge=False, callback=None, *, remove_program=True, manage_autosta
         app_running = restart_app and bool(win.processes())
         if not progress.include(daemon_control.stop(callback)):
             return progress.result
+
+        if app_running:
+            progress.stage = "restore_native_emote_limit"
+            restore_native_emote_limit(cfg, progress.add)
 
         progress.stage = "remove_policy"
         removed = win.remove_policy()

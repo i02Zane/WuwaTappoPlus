@@ -55,8 +55,8 @@
 
   function isCurrent() { return window.__WUT__ === A; }
   var actions = createPetActions(CFG, isCurrent);
+  var nativeEmote = createNativeEmoteSync(loadNativeEmoteSettings);
   A.clickPause = actions.clickPause;
-  A.autoEmote = actions.autoEmote;
   var reader = createPetState(CFG.chest_cache, isCurrent, note);
   Object.defineProperty(A, 'chestCache', {
     enumerable: true,
@@ -92,50 +92,58 @@
   var MAX_ATTEMPTS = 5;
   // How long the failure bubble stays up before normal reminders return.
   var NOTICE_MS = 15000;
+  var pointerOperation = false;
+  var pointerRestoreNeeded = false;
+  var pointerRetryAt = 0;
+  var pointerRestoreRetryAt = 0;
+
   function readPointerMonitoringDisabled() {
     try {
       var settings = JSON.parse(localStorage.getItem('wuwatappo-settings') || '{}');
-      return settings.disablePointerMonitoring === true;
-    } catch (e) { return false; }
+      if (typeof settings.disablePointerMonitoring === 'boolean') return settings.disablePointerMonitoring;
+    } catch (e) {}
+    return null;
   }
 
-  var unsupportedChestButtons = new WeakSet();
-
-  // In this official 1.0.5 bundle, Pc's first ref read is the pointer gate.
-  // Override that read only inside the real button's Vue handler. Writing the
-  // ref or emitting a settings event would also affect native interaction.
-  function pointerPausedChestClick(btn) {
-    var bundle = 'http://tauri.localhost/assets/index-BGIVWra7.js';
-    if (unsupportedChestButtons.has(btn) || typeof performance === 'undefined' ||
-        !performance.getEntriesByName(bundle).length) return false;
-    var root = document.querySelector('#app');
-    var state = root?.__vue_app__?.config?.globalProperties?.$pinia?.state;
-    var proto = state?.__v_isRef && Object.getPrototypeOf(state);
-    var ref = proto && Object.getOwnPropertyDescriptor(proto, 'value');
-    var key = Object.getOwnPropertySymbols(btn).find(function (symbol) {
-      return symbol.description === '_vei';
+  function emitPointerMonitoring(disabled) {
+    var tauri = window.__TAURI_INTERNALS__;
+    var label = tauri?.metadata?.currentWebview?.label;
+    if (!label || typeof tauri.invoke !== 'function') throw new Error('native pointer settings event unavailable');
+    return tauri.invoke('plugin:event|emit_to', {
+      target: { kind: 'WebviewWindow', label: label },
+      event: 'cat-settings-pointer-monitoring',
+      payload: { enabled: disabled }
     });
-    var handler = btn[key]?.onClick;
-    var callback = handler && Object.getOwnPropertyDescriptor(handler, 'value');
-    if (!ref?.configurable || typeof ref.get !== 'function' || !callback?.writable ||
-        typeof callback.value !== 'function') return false;
+  }
 
-    var reachedGate = false;
-    handler.value = function () {
-      Object.defineProperty(proto, 'value', { ...ref, get: function () {
-        Object.defineProperty(proto, 'value', ref);
-        var value = ref.get.call(this);
-        var caller = String(new Error().stack || '').split('\n')[2]?.trim() || '';
-        reachedGate = caller.startsWith('at Pc (' + bundle + ':') && typeof value === 'boolean';
-        return reachedGate ? false : value;
-      }});
-      try { return callback.value.apply(this, arguments); }
-      finally { Object.defineProperty(proto, 'value', ref); }
-    };
-    try { btn.click(); }
-    finally { handler.value = callback.value; }
-    if (!reachedGate) unsupportedChestButtons.add(btn);
-    return reachedGate;
+  // The setting event updates only the main WebView's runtime state. Re-read
+  // the user's preference at restore time in case it changed during the click.
+  async function restorePointerMonitoring() {
+    try {
+      await emitPointerMonitoring(readPointerMonitoringDisabled() !== false);
+      pointerRestoreNeeded = false;
+    } catch (e) {
+      pointerRestoreRetryAt = Date.now() + 1000;
+      if (isCurrent()) note('pointer monitoring restore: ' + e);
+    }
+  }
+
+  async function clickWithPointerMonitoring(click, target, balance) {
+    pointerOperation = true;
+    pointerRestoreNeeded = true;
+    try {
+      await emitPointerMonitoring(false);
+      if (isCurrent()) click();
+    } catch (e) {
+      pointerRetryAt = Date.now() + LOCK_MS;
+      if (isCurrent()) {
+        setBlock(target.name, 'pointer-chest-unsupported', target.ts, balance);
+        note('pointer monitoring event: ' + e);
+      }
+    } finally {
+      await restorePointerMonitoring();
+      pointerOperation = false;
+    }
   }
 
   // Record why a chest that is already due is not being clicked. The identity
@@ -170,6 +178,15 @@
     // chest happens to exist. Gating this on a slot used to freeze the bubble
     // on its last text when both slots were empty.
     updateAlert(balance, s);
+
+    if (pointerOperation) return;
+    if (pointerRestoreNeeded) {
+      if (Date.now() >= pointerRestoreRetryAt) {
+        pointerOperation = true;
+        restorePointerMonitoring().finally(function () { pointerOperation = false; });
+      }
+      return;
+    }
 
     // Each visible ready chest has a stable identity until its native button
     // is replaced by a cooldown or hidden. Keep the two retry budgets separate.
@@ -267,6 +284,25 @@
     // instead of firing again on the next verify interval.
     if (now - slot.lastClickAt < LOCK_MS) { clearBlock(); return; }
 
+    if (readPointerMonitoringDisabled() === true) {
+      if (now < pointerRetryAt) return;
+      clickWithPointerMonitoring(function () {
+        // The event crosses the native bridge. A pause, cooldown, balance
+        // change or replacement button may have arrived while awaiting it.
+        if (CFG.enabled === false || chestButton(target.name) !== btn || btn.disabled) return;
+        var fresh = (A.snapshot || snapshot)();
+        if (!fresh || fresh[target.name] !== target.ts ||
+            fresh.bal == null || fresh.bal < CFG.min_balance) return;
+        var currentRect = btn.getBoundingClientRect();
+        if (currentRect.width < 4 || currentRect.height < 4) return;
+        attemptChestClick(btn, target, slot, fresh, fresh.bal, Date.now(), currentRect);
+      }, target, balance);
+    } else {
+      attemptChestClick(btn, target, slot, s, balance, now, rect);
+    }
+  }
+
+  function attemptChestClick(btn, target, slot, s, balance, now, rect) {
     var rec = {
       t: s.now,
       iso: new Date(s.now).toISOString(),
@@ -276,7 +312,7 @@
       readyL: target.name === 'left',
       readyR: target.name === 'right',
       balance: balance,
-      overdueMs: overdue,
+      overdueMs: now - target.ts,
       renderLagMs: A.btn ? now - A.btn.t : -1,
       disabled: !!btn.disabled,
       // How many reward buttons the page drew, and the page's own words on the
@@ -288,14 +324,7 @@
     };
 
     try {
-      if (readPointerMonitoringDisabled()) {
-        if (!pointerPausedChestClick(btn)) {
-          setBlock(target.name, 'pointer-chest-unsupported', target.ts, balance);
-          return;
-        }
-      } else {
-        btn.click();
-      }
+      btn.click();
       rec.ok = true;
     } catch (e) {
       rec.ok = false;
@@ -339,6 +368,7 @@
 
 
   function tick() {
+    nativeEmote.sync();
     actions.sync();
     step();
     planGrace();
@@ -387,8 +417,6 @@
     var wasPaused = CFG.pause_clicks === true;
     var wasReminder = CFG.balance_reminder !== false;
     CFG.pause_clicks = next.pause_clicks === true;
-    CFG.auto_emote = next.auto_emote === true;
-    CFG.auto_emote_rate = next.auto_emote_rate;
     actions.sync();
     CFG.enabled = next.enabled !== false;
     CFG.balance_reminder = next.balance_reminder !== false;
@@ -406,6 +434,8 @@
   A.updateAlert = reminders.update;
   A.dropBubble = reminders.drop;
   A.uninstall = function () {
+    if (pointerRestoreNeeded && !pointerOperation) restorePointerMonitoring();
+    nativeEmote.dispose();
     actions.dispose();
     clearInterval(A.timer);
     appearance.dispose();

@@ -25,6 +25,7 @@ class LifecycleTests(unittest.TestCase):
             "daemon_control.status": ({}, None),
             "daemon_control.lock_held": False,
             "daemon_control.stop": OperationResult(),
+            "restore_native_emote_limit": None,
             "win.is_admin": True,
             "win.processes": [(42, None)] if app_running else [],
             "win.remove_policy": True,
@@ -44,18 +45,19 @@ class LifecycleTests(unittest.TestCase):
     def test_uninstall_cleans_setup_then_restarts_app(self):
         mocks = self.cleanup_mocks()
         events = []
-        for name in ("daemon_control.stop", "win.remove_policy", "win.disable_autostart",
+        for name in ("daemon_control.stop", "restore_native_emote_limit", "win.remove_policy", "win.disable_autostart",
                      "win.remove_watchdog", "win.restart_app"):
             value = mocks[name].return_value
             mocks[name].side_effect = lambda *a, n=name, v=value: events.append(n) or v
         self.assertEqual(cli.cmd_uninstall([]), 0)
-        self.assertEqual(events, ["daemon_control.stop", "win.remove_policy",
+        self.assertEqual(events, ["daemon_control.stop", "restore_native_emote_limit", "win.remove_policy",
                                   "win.disable_autostart", "win.remove_watchdog",
                                   "win.restart_app"])
 
     def test_uninstall_does_not_launch_an_app_that_was_closed(self):
         mocks = self.cleanup_mocks(app_running=False)
         self.assertEqual(cli.cmd_uninstall([]), 0)
+        mocks["restore_native_emote_limit"].assert_not_called()
         mocks["win.restart_app"].assert_not_called()
 
     def test_failed_daemon_stop_aborts_cleanup(self):

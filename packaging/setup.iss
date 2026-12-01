@@ -201,7 +201,7 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     Executable := ExpandConstant('{app}\WuwaTappoPlus.exe');
-    RunHelper(Executable, 'stop', False);
+    RunHelper(Executable, 'prepare-uninstall', False);
     RunHelper(Executable, 'remove-system', True);
     RunHelper(Executable, 'detach', False);
     if PurgeData then

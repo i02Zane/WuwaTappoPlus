@@ -155,6 +155,18 @@ class InstallerTests(unittest.TestCase):
             installer.remove_system()
         uninstall.assert_called_once_with(remove_program=False, manage_autostart=False, restart_app=False)
 
+    def test_uninstall_preparation_restores_native_emote_limit_after_daemon_stops(self):
+        self.processes.return_value = [(42, self.find.return_value)]
+
+        def restore(cfg, report):
+            self.stop.assert_called_once()
+            self.assertEqual(cfg.port, 9222)
+
+        with patch.object(lifecycle, 'restore_native_emote_limit', side_effect=restore) as reset:
+            self.assertEqual(installer.main(['prepare-uninstall']), 0)
+        reset.assert_called_once()
+        self.launch.assert_not_called()
+
     def test_native_start_failure_does_not_commit_the_installation(self):
         for cancelled in (True, False):
             with self.subTest(cancelled=cancelled), \

@@ -2,6 +2,128 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { version, loadScript } = require('./scripts');
 const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+test('the official emote slider sends 100, survives remount and hands values through 50 back to Vue', async () => {
+  const storage = new Map();
+  const sent = [];
+  const listeners = new Map();
+  let current;
+  let nativeValue = 23;
+  const context = {
+    document: { querySelector: () => current?.input ?? null },
+    window: {
+      addEventListener(name, handler) { listeners.set(name, handler); },
+      removeEventListener(name) { listeners.delete(name); }
+    },
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem(key, value) { storage.set(key, value); listeners.get('storage')?.({ key, newValue: value }); },
+      removeItem(key) { storage.delete(key); listeners.get('storage')?.({ key, newValue: null }); }
+    },
+    loadNative: async () => ({
+      load: () => ({ randomEmoteProbability: nativeValue }),
+      persist: patch => { nativeValue = patch.randomEmoteProbability; },
+      emit: async value => { sent.push(value); }
+    })
+  };
+  function nativeSlider() {
+    const attrs = new Map();
+    const styles = new Map();
+    const label = { textContent: nativeValue + '%' };
+    const input = {
+      min: '0', max: '50', step: '1', value: String(nativeValue),
+      get valueAsNumber() { return Number(this.value); },
+      closest: () => ({ querySelector: () => label }),
+      getAttribute: key => attrs.get(key), setAttribute: (key, value) => attrs.set(key, value),
+      style: { getPropertyValue: key => styles.get(key), setProperty: (key, value) => styles.set(key, value) },
+      addEventListener(name, handler) { this[name] = handler; },
+      removeEventListener(name) { delete this[name]; }
+    };
+    return { input, label, change(value) {
+      input.value = String(value);
+      let consumed = false;
+      input.input({ stopImmediatePropagation() { consumed = true; } });
+      if (!consumed) { nativeValue = value; sent.push(value); }
+    } };
+  }
+  const source = readFileSync(join(__dirname, '../src/wuwa_tappo_plus/scripts/random-emote-range.js'), 'utf8');
+  const { panel, main } = vm.runInNewContext(source + '\n' +
+    '({ panel: createNativeEmoteSlider(loadNative), main: createNativeEmoteSync(loadNative) })', context);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  current = nativeSlider();
+  panel.sync();
+  await settle();
+  assert.equal(current.input.max, '100');
+  assert.equal(current.input.style.getPropertyValue('--range-progress'), '23%');
+  current.change(100);
+  await settle();
+  assert.deepEqual(sent, [100]);
+  assert.equal(nativeValue, 50);
+  assert.equal(current.label.textContent, '100%');
+
+  const old = current;
+  current = nativeSlider();
+  panel.sync();
+  assert.equal(old.input.max, '50');
+  assert.equal(old.input.input, undefined);
+  assert.equal(current.input.value, '100');
+  current.change(50);
+  await settle();
+  assert.deepEqual(sent, [100, 50]);
+  assert.equal(storage.size, 0);
+  assert.equal(current.input.getAttribute('aria-valuetext'), '50%');
+  current.change(100);
+  await settle();
+  assert.deepEqual(sent, [100, 50, 100]);
+  main.dispose();
+  const restarted = vm.runInNewContext(source + '\ncreateNativeEmoteSync(loadNative)', context);
+  restarted.sync();
+  await settle();
+  assert.deepEqual(sent, [100, 50, 100, 50, 100]);
+  restarted.dispose();
+  panel.dispose();
+  assert.deepEqual(sent, [100, 50, 100, 50, 100, 50]);
+  assert.equal(current.input.max, '50');
+  assert.equal(current.input.value, '50');
+  assert.equal(listeners.size, 0);
+});
+
+test('uninstall restores the official emote limit before removing the extension', async () => {
+  const key = 'wut-plus-native-emote-probability';
+  const storage = new Map();
+  let nativeValue = 23;
+  let saves = 0;
+  let allowSave = false;
+  const source = readFileSync(join(__dirname, '../src/wuwa_tappo_plus/scripts/random-emote-range.js'), 'utf8');
+  const restore = vm.runInNewContext(source + '\nrestoreNativeEmoteLimit', {
+    localStorage: {
+      getItem: name => storage.get(name) ?? null,
+      removeItem: name => storage.delete(name)
+    }
+  });
+  const loadNative = async () => ({
+    load: () => ({ randomEmoteProbability: nativeValue }),
+    persist(patch) {
+      saves++;
+      assert.equal(storage.get(key), '100');
+      if (allowSave) nativeValue = patch.randomEmoteProbability;
+    }
+  });
+  assert.equal(await restore(loadNative), false);
+  assert.equal(nativeValue, 23);
+  assert.equal(saves, 0);
+  storage.set(key, '100');
+  await assert.rejects(restore(loadNative), /save not confirmed/);
+  assert.equal(storage.get(key), '100');
+  allowSave = true;
+  assert.equal(await restore(loadNative), true);
+  assert.equal(nativeValue, 50);
+  assert.equal(storage.has(key), false);
+  assert.equal(await restore(loadNative), false);
+  assert.equal(saves, 2);
+});
 
 function fixture(preferences = {}) {
   const context = {
